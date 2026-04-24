@@ -1,9 +1,9 @@
 import { fetch_html } from "../browser/utils";
 import type { Session } from "../session";
-import { BASE_URL, joinPath } from "../utils";
+import { BASE_URL, joinPath, logger } from "../utils";
 import type { FileInfo } from "./submissions";
 import { update_progress_bar, get_answers } from "./submissions";
-import type { Document } from "domparser-rs";
+import { DOMParser, type Document } from "domparser-rs";
 
 async function download_grading(doc: Document, session: Session) {
     const results_href = doc.querySelector('a[href*="/results/"]')?.getAttribute("href");
@@ -105,10 +105,9 @@ function parse_title_from_results(doc: Document): string {
     if (!breadcrumbs || breadcrumbs.length < 3) {
         return "no_title_found";
     }
-    const course = breadcrumbs.item(1).querySelector(".breadcrumb-item")?.textContent;
-    const assignment_name = breadcrumbs
-        .item(2)
-        .querySelector(".breadcrumb-item")?.textContent;
+    const course = breadcrumbs[1]?.querySelector(".breadcrumb-item")?.textContent;
+    const assignment_name =
+        breadcrumbs[2]?.querySelector(".breadcrumb-item")?.textContent;
     if (!course || !assignment_name) {
         return "no_title_found";
     }
@@ -133,7 +132,7 @@ async function download_from_assignments(doc: Document, session: Session) {
                 const content = await response.text();
                 const parser = new DOMParser();
                 const new_doc = parser.parseFromString(content, "text/html");
-                console.log(response.url);
+                logger.info(response.url);
                 const files = await download_current_results(
                     response.url,
                     new_doc,

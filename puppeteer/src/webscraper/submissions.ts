@@ -3,7 +3,8 @@ import type { Session } from "../session";
 import { download_attempt } from "./submission_attempt";
 import { BASE_URL } from "../utils";
 import { logger } from "../utils";
-import type { Document, Element } from "domparser-rs";
+import type { Element } from "domparser-rs";
+import type { Document } from "domparser-rs";
 import { DOMParser } from "domparser-rs";
 
 export type ProgressTypes = "add" | "complete";
@@ -159,10 +160,15 @@ async function download_questions(
 
 export function createAnswerHtml(htmlDoc: Document) {
     // Create new document structure
-    const htmlPage = document.implementation.createHTMLDocument();
-    const htmlTag = htmlPage.documentElement;
-    const headTag = htmlPage.head;
-    const bodyTag = htmlPage.body;
+    const htmlPage = new DOMParser().parseFromString(
+        "<!DOCTYPE html><html><head></head><body></body></html>",
+        "text/html",
+    );
+    const htmlTag = htmlPage.querySelector("html")!;
+
+    const headTag = htmlPage.querySelector("head")!;
+    const bodyTag = htmlPage.querySelector("body")!;
+
     const mainTag = htmlPage.createElement("main");
 
     bodyTag.appendChild(mainTag);
@@ -174,9 +180,9 @@ export function createAnswerHtml(htmlDoc: Document) {
             "Javascript and css assets not found, page may not render correctly.",
         );
     } else {
-        headTag.replaceChildren(...Array.from(originalHeadTag.childNodes));
+        originalHeadTag?.children.forEach((child) => headTag.appendChild(child));
     }
-    const utf8_encode = document.createElement("meta");
+    const utf8_encode = htmlPage.createElement("meta") as unknown as Element;
     utf8_encode.setAttribute("charset", "utf-8");
     headTag.appendChild(utf8_encode);
 
@@ -206,29 +212,30 @@ export function createAnswerHtml(htmlDoc: Document) {
             "body tag not found, attributes may be missing and page may not render correctly.",
         );
     } else {
-        for (const attr of originalBodyTag.attributes) {
-            bodyTag.setAttribute(attr.name, attr.value);
+        for (const name of originalBodyTag.getAttributeNames()) {
+            const value = originalBodyTag.getAttribute(name)!;
+            bodyTag.setAttribute(name, value);
         }
     }
-    const i18n_temp_div = document.createElement("div");
+    const i18n_temp_div = htmlPage.createElement("div");
     i18n_temp_div.setAttribute("data-js-i18n", "");
     i18n_temp_div.setAttribute("data-default-locale", "nl");
     i18n_temp_div.setAttribute("data-locale", "nl");
     const i18n = htmlDoc.querySelector("div[data-js-i18n]") ?? i18n_temp_div;
-    bodyTag.append(i18n);
+    bodyTag.appendChild(i18n as unknown as Element);
 
     // Return object matching AnswerHtml structure
     return {
         html: htmlTag,
         body: bodyTag,
-        main: mainTag,
+        main: mainTag as unknown as HTMLElement,
         head: headTag,
         page: htmlPage,
     };
 }
 function grading_scheme_v1(main: HTMLElement, grading_panel: Element) {
-    main.append(grading_panel);
+    main.appendChild(grading_panel as unknown as Node);
 }
 function grading_scheme_v2(main: HTMLElement, grading_panel: Element) {
-    main.append(grading_panel);
+    main.appendChild(grading_panel as unknown as Node);
 }

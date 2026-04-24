@@ -1,7 +1,7 @@
 /// <reference types="node" />
 /// <reference types="esbuild" />
 import { build, context, type BuildOptions } from "esbuild";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, globSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -26,16 +26,19 @@ const extensionBuildOptions = {
 } as const satisfies BuildOptions;
 
 const puppeteerBuildOptions = {
-    entryPoints: [resolve(root, "puppeteer/src/main.ts")],
-    outfile: resolve(root, "main.mjs"),
+    entryPoints: [
+        resolve(root, "puppeteer/src/main.ts"),
+        // ...globSync(resolve(root, "puppeteer/**/*.ts")),
+    ],
+    outdir: resolve(root, "puppeteer/dist/"),
     bundle: true,
     format: "esm",
     platform: "node",
     target: ["es2024"],
     legalComments: "none",
     minify: false,
-    sourcemap: "inline",
-    external: ["rangy"],
+    sourcemap: true,
+    external: ["rangy", "domparser-rs", "puppeteer-core"],
 } as const satisfies BuildOptions;
 
 if (puppeteer) {

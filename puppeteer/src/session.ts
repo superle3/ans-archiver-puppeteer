@@ -18,10 +18,7 @@ export class Session {
         return await fetch(...args);
     }
     async fetch(...args: Parameters<typeof fetch>) {
-        return await this.page.evaluate(
-            (args) => fetch(...args).then((res) => res.text()),
-            args,
-        );
+        return await this.page.evaluate((args) => fetch(...args), args);
     }
     async get(endpoint: string | URL, options: RequestInit = {}) {
         return await this.request(endpoint, { ...options, method: "GET" });

@@ -1,6 +1,8 @@
-import type { Session } from "../session/session";
+import { logger } from "../utils";
+import type { Session } from "../session";
 import type { Annotation, PdfFileInfo } from "./submissions";
-import { AnnotationSchema, parseColor } from "./submissions";
+import { AnnotationSchema } from "./submissions";
+import { parseColor } from "../browser/utils";
 import * as v from "valibot";
 
 export function annotate_pdf_pymudf(

@@ -1,7 +1,8 @@
 import * as v from "valibot";
-import type { Session } from "../session/session";
-import { progresElement, progress_callback } from "./world";
+import type { Session } from "../session";
 import { download_attempt } from "./submission_attempt";
+import { BASE_URL } from "../utils";
+import { logger } from "../utils";
 
 export type ProgressTypes = "add" | "complete";
 export async function get_submission(url: URL, session: Session) {
@@ -47,11 +48,17 @@ export async function push_progress<T extends unknown>(
     return result;
 }
 
+const progress_callback =
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    (_type: ProgressTypes, _element?: HTMLElement) => (_obj: { detail: string }) => {
+        return;
+    };
+
 export function update_progress_bar(
     type: ProgressTypes,
     identifier: keyof typeof upgrade_types,
 ) {
-    progress_callback(type, progresElement)({ detail: upgrade_types[identifier] });
+    progress_callback(type)({ detail: upgrade_types[identifier] });
 }
 
 export async function get_answers(url: URL, session: Session) {
@@ -70,15 +77,7 @@ export async function get_answers(url: URL, session: Session) {
     return files;
 }
 
-export function parseColor(input: string) {
-    const div = document.createElement("div");
-    div.style.color = input;
-    const m = div.style.color.match(/^rgb\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/i);
-    if (m) return [+m[1], +m[2], +m[3]];
-    else throw new Error("Colour " + input + " could not be parsed." + m);
-}
-
-export const AnnotationSchema = v.object({
+export const AnnotationSchema = v.looseObject({
     upload_id: v.number(),
     content: v.array(
         v.variant("type", [

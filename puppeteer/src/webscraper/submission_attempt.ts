@@ -1,4 +1,4 @@
-import type { Session } from "./session";
+import type { Session } from "../session/session";
 import { download_pdf } from "./submission_pdf";
 import type { FileInfo, PdfFileInfo } from "./submissions";
 import { createAnswerHtml, push_progress } from "./submissions";

@@ -5,8 +5,6 @@ type CourseInfo = {
     url: URL;
 };
 
-type AssignmentInfo = CourseInfo & { assignment_name: string };
-
 export async function get_assignments_from_course(
     course_info: CourseInfo,
     session: typeof fetch,

@@ -5,7 +5,7 @@ import { AnnotationSchema } from "./submissions";
 import { parseColor } from "../browser/utils";
 import * as v from "valibot";
 
-export function annotate_pdf_pymudf(
+export async function annotate_pdf_pymudf(
     doc: PyMuPDFDocument,
     annotation_data: Annotation,
     html: Document,

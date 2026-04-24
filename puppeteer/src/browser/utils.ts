@@ -1,4 +1,6 @@
-import { page } from "../main";
+import { page } from "./puppeteer_objects";
+import type { Session } from "../session";
+import { DOMParser } from "domparser-rs";
 
 export async function parseColor(input: string) {
     return await page.evaluateHandle((input: string) => {
@@ -14,4 +16,13 @@ export async function parseColor(input: string) {
             return [r, g, b].map((x) => parseInt(x, 10));
         }
     }, input);
+}
+export async function fetch_html(url: URL, session: Session) {
+    const content = await session.page.evaluate(async (url: string) => {
+        const response = await fetch(url);
+        const content = await response.text();
+        return content;
+    }, url.toString());
+    const parser = new DOMParser();
+    return parser.parseFromString(content, "text/html");
 }

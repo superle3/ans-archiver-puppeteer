@@ -13,8 +13,8 @@ export async function download_attempt(
     html.querySelectorAll(
         'button[data-url][data-file-extension=".pdf"][data-file-type="pdf"]',
     ).forEach((element) => {
-        const file = download_pdf(element, html, session);
-        files.push(push_progress("attempt_pdf", file));
+        // const file = download_pdf(element, html, session);
+        // files.push(push_progress("attempt_pdf", file));
     });
 
     html_attempt: {

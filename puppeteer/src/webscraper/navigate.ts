@@ -1,37 +1,9 @@
+import { fetch_html } from "../browser/utils";
 import type { Session } from "../session";
-import { BASE_URL } from "../utils";
+import { BASE_URL, joinPath } from "../utils";
 import type { FileInfo } from "./submissions";
 import { update_progress_bar, get_answers } from "./submissions";
-
-// async function print_html_files(files: FileInfo[]) {
-//     const html_files = files.filter((file) =>
-//         file.filename.endsWith(".html"),
-//     ) as HTMLFileInfo[];
-//     const printed_files: Array<PdfFileInfo | void> = await Promise.all(
-//         html_files.map(async (file) => {
-//             try {
-//                 const pdf_file = await print_document(file.content);
-//                 if (pdf_file) {
-//                     pdf_file.filename = file.filename.replace(
-//                         ".html",
-//                         ".pdf",
-//                     ) as PdfFileInfo["filename"];
-//                     pdf_file.directory = file.directory;
-//                     return pdf_file;
-//                 }
-//             } catch {}
-//         }),
-//     );
-//     return [...printed_files.filter((file) => !!file), ...files];
-// }
-//
-
-async function fetch_html(url: URL, session: Session) {
-    const response = await session.get(url);
-    const content = await response.text();
-    const parser = new DOMParser();
-    return parser.parseFromString(content, "text/html");
-}
+import type { Document } from "domparser-rs";
 
 async function download_grading(doc: Document, session: Session) {
     const results_href = doc.querySelector('a[href*="/results/"]')?.getAttribute("href");
@@ -41,9 +13,6 @@ async function download_grading(doc: Document, session: Session) {
     const url = new URL(results_href, BASE_URL);
     const html = await fetch_html(url, session);
     return await download_results(html, session);
-}
-function joinPath(...paths: string[]): string {
-    return paths.map((path) => path.replace(/^\/|\/?$/, "")).join("/");
 }
 async function download_results(doc: Document, session: Session): Promise<FileInfo[]> {
     const el = doc.querySelector('a[href*="/grading/"]');
@@ -56,6 +25,19 @@ async function download_results(doc: Document, session: Session): Promise<FileIn
         directory: joinPath(file.directory, dir),
     }));
 }
+
+export async function get_courses_navigation(session: Session) {
+    const html = await fetch_html(BASE_URL, session);
+    const href = html
+        .querySelector('a[data-cy="university-courses-link"]')
+        ?.getAttribute("href");
+    if (!href) {
+        throw new Error("Courses link not found");
+    }
+    const url = new URL(href, BASE_URL);
+    return url;
+}
+
 export async function download_current_results(
     href: string,
     doc: Document,

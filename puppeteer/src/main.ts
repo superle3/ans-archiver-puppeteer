@@ -1,33 +1,35 @@
 import puppeteer from "puppeteer-core";
 import { exec } from "child_process";
-import { Session } from "./session";
+import { download_current_results, get_courses_navigation } from "./webscraper/navigate";
+import { fetch_html } from "./browser/utils";
+import { initialize_page, initialize_session } from "./browser/puppeteer_objects";
+import { BASE_URL } from "./utils";
 
 const isActive = await fetch("http://127.0.0.1:9222");
 if (!isActive.ok) {
     console.log(isActive.status);
     await exec(`${process.env.CHROME_EXECUTABLE_PATH} --remote-debugging-port=9222`);
 }
-export const browser = await puppeteer.connect({
+const browser = await puppeteer.connect({
     browserURL: "http://127.0.0.1:9222",
 });
 
-const BASE_URL = "https://ans.app";
 const LOGIN_URL = "https://ans.app/users/sign_in";
+const page = await initialize_page(browser);
 
-// const currentDir = dirname(fileURLToPath(import.meta.url));
-// const injectedBundlePath = resolve(currentDir, "../../extension/dist/extension.iife.js");
-// const injectedBundle = await readFile(injectedBundlePath, "utf8");
-
-export const page = await browser.newPage();
 await page.bringToFront();
 await page.goto(LOGIN_URL, { waitUntil: "networkidle0" });
 await browser.waitForTarget(
-    (target) => target.url().startsWith(BASE_URL) && target.url() !== LOGIN_URL,
+    (target) =>
+        target.url().startsWith(BASE_URL.toString()) && target.url() !== LOGIN_URL,
 );
 
 console.log("Login successful!");
-export const session = new Session(BASE_URL, {}, page);
-
+const session = initialize_session();
+const url = await get_courses_navigation(session);
+const url_content = await fetch_html(url, session);
+const files = await download_current_results(url.pathname, url_content, session);
+console.log(files.map((f) => f.filename));
 await page.close();
 await browser.disconnect();
 process.exit(0);

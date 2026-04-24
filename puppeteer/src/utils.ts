@@ -22,3 +22,6 @@ export function safe_parse_int(int: string): number | null {
         return null;
     }
 }
+export function joinPath(...paths: string[]): string {
+    return paths.map((path) => path.replace(/^\/|\/?$/, "")).join("/");
+}

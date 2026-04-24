@@ -7,11 +7,13 @@ import { fileURLToPath } from "node:url";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const outDir = resolve(root, "extension/dist");
+const extension = process.argv[2] === "extension";
+const puppeteer = process.argv[2] === "puppeteer";
 const watch = process.argv.includes("--watch");
 
 mkdirSync(outDir, { recursive: true });
 
-const buildOptions = {
+const extensionBuildOptions = {
     entryPoints: [resolve(root, "extension/src/index.ts")],
     outfile: resolve(outDir, "extension.iife.js"),
     bundle: true,
@@ -20,14 +22,32 @@ const buildOptions = {
     target: ["es2020"],
     legalComments: "none",
     minify: false,
-    sourcemap: true,
+    sourcemap: "inline",
 } as const satisfies BuildOptions;
 
-if (watch) {
-    const ctx = await context(buildOptions);
+const puppeteerBuildOptions = {
+    entryPoints: [resolve(root, "puppeteer/src/main.ts")],
+    outfile: resolve(root, "main.mjs"),
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    target: ["es2024"],
+    legalComments: "none",
+    minify: false,
+    sourcemap: "inline",
+    external: ["rangy"],
+} as const satisfies BuildOptions;
+
+if (puppeteer) {
+    await build(puppeteerBuildOptions);
+    console.log(`Puppeteer script built at ${resolve(root, "main.mjs")}`);
+    process.exit(0);
+}
+if (extension && watch) {
+    const ctx = await context(extensionBuildOptions);
     await ctx.watch();
     console.log(`Watching extension bundle at ${resolve(outDir, "extension.iife.js")}`);
-} else {
-    await build(buildOptions);
+} else if (extension) {
+    await build(extensionBuildOptions);
     console.log(`Extension bundle built at ${resolve(outDir, "extension.iife.js")}`);
 }

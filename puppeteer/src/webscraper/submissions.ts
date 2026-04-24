@@ -3,6 +3,8 @@ import type { Session } from "../session";
 import { download_attempt } from "./submission_attempt";
 import { BASE_URL } from "../utils";
 import { logger } from "../utils";
+import type { Document, Element } from "domparser-rs";
+import { DOMParser } from "domparser-rs";
 
 export type ProgressTypes = "add" | "complete";
 export async function get_submission(url: URL, session: Session) {
@@ -72,7 +74,7 @@ export async function get_answers(url: URL, session: Session) {
     tasks.push(
         push_progress("questions", download_questions(html, url_no_query, session)),
     );
-    tasks.push(download_attempt(html2, url_no_query, session));
+    // tasks.push(download_attempt(html2, url_no_query, session));
     const files = (await Promise.all(tasks)).flat().filter((file) => !!file);
     return files;
 }

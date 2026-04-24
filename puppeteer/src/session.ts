@@ -1,5 +1,44 @@
 import type { Page } from "puppeteer-core";
 
+type SerializedResponse = {
+    body: string;
+    headers: [string, string][];
+    ok: boolean;
+    status: number;
+    statusText: string;
+    url: string;
+};
+
+class PageResponse {
+    body: string;
+    headers: Headers;
+    ok: boolean;
+    status: number;
+    statusText: string;
+    url: string;
+
+    constructor(response: SerializedResponse) {
+        this.body = response.body;
+        this.headers = new Headers(response.headers);
+        this.ok = response.ok;
+        this.status = response.status;
+        this.statusText = response.statusText;
+        this.url = response.url;
+    }
+
+    async text() {
+        return this.body;
+    }
+
+    async json() {
+        return JSON.parse(this.body) as unknown;
+    }
+
+    async arrayBuffer() {
+        return new TextEncoder().encode(this.body).buffer;
+    }
+}
+
 export class Session {
     base_url: URL;
     default_headers: HeadersInit;
@@ -18,10 +57,32 @@ export class Session {
         return await fetch(...args);
     }
     async fetch(...args: Parameters<typeof fetch>) {
-        return await this.page.evaluate((args) => fetch(...args), args);
+        const [url, requestInit] = args;
+        const response = await this.page.evaluate(
+            async ([requestUrl, requestOptions]) => {
+                const pageResponse = await fetch(requestUrl, requestOptions);
+                const body = await pageResponse.text();
+
+                return {
+                    body,
+                    headers: [...pageResponse.headers.entries()],
+                    ok: pageResponse.ok,
+                    status: pageResponse.status,
+                    statusText: pageResponse.statusText,
+                    url: pageResponse.url,
+                } satisfies SerializedResponse;
+            },
+            [url.toString(), requestInit] as const,
+        );
+
+        return new PageResponse(response);
     }
     async get(endpoint: string | URL, options: RequestInit = {}) {
         return await this.request(endpoint, { ...options, method: "GET" });
+    }
+
+    async evaluate(...args: Parameters<Page["evaluate"]>) {
+        return await this.page.evaluate(...args);
     }
 
     async request(endpoint: string | URL, options: RequestInit = {}) {
@@ -43,7 +104,10 @@ export class Session {
                 merge_headers.set(key, value);
             });
         }
-        const response = await this.fetch(url, { ...options, headers: merge_headers });
+        const response = await this.fetch(url, {
+            ...options,
+            headers: Object.fromEntries(merge_headers.entries()),
+        });
         return response;
     }
 }

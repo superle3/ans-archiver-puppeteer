@@ -8,9 +8,10 @@
     "main": "index.js",
     "scripts": {
         "test": "echo \"Error: no test specified\" && exit 1",
-        "build:extension": "tsx esbuild.config.mts",
-        "build:extension:watch": "tsx esbuild.config.mts --watch",
-        "fetch": "npm run build:extension && dotenv -e .env -- tsx puppeteer/src/main.ts",
+        "build:extension": "tsx esbuild.config.mts extension",
+        "watch:extension": "tsx esbuild.config.mts extension --watch",
+        "build:puppeteer": "tsx esbuild.config.mts puppeteer",
+        "fetch": "npm run build:extension & dotenv -e .env -- tsx puppeteer/src/main.ts",
         "lint:fix": "eslint --fix"
     },
     "devDependencies": {
@@ -23,6 +24,7 @@
         "typescript-eslint": "^8.59.0"
     },
     "dependencies": {
+        "domparser-rs": "^0.1.1",
         "puppeteer-core": "^24.42.0"
     },
     "workspaces": [

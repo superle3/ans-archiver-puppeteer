@@ -145,7 +145,7 @@ async function download_questions(
             if (!grading_panel) {
                 continue;
             }
-            callback(main, grading_panel, question_html);
+            callback(main, grading_panel);
             break;
         }
     });
@@ -225,9 +225,9 @@ export function createAnswerHtml(htmlDoc: Document) {
         page: htmlPage,
     };
 }
-function grading_scheme_v1(main: HTMLElement, grading_panel: Element, html: Document) {
+function grading_scheme_v1(main: HTMLElement, grading_panel: Element) {
     main.append(grading_panel);
 }
-function grading_scheme_v2(main: HTMLElement, grading_panel: Element, html: Document) {
+function grading_scheme_v2(main: HTMLElement, grading_panel: Element) {
     main.append(grading_panel);
 }

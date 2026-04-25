@@ -43,9 +43,11 @@ export class Session {
     base_url: URL;
     default_headers: HeadersInit;
     ready: Promise<void> = Promise.resolve();
-    delay_ms: number = 10;
+    delay_ms: number = 1;
     last_request_time: number = 0;
     page: Page;
+    requests = 0;
+    start_time = performance.now();
 
     constructor(base_url: string | URL, default_headers: HeadersInit = {}, page: Page) {
         this.base_url = typeof base_url === "string" ? new URL(base_url) : base_url;
@@ -53,10 +55,25 @@ export class Session {
         this.page = page;
     }
 
+    stats() {
+        const elapsed_time = (performance.now() - this.start_time) / 1000;
+        console.log(`Total requests: ${this.requests}`);
+        console.log(`Elapsed time: ${elapsed_time.toFixed(2)} seconds`);
+        console.log(
+            `Average time per request: ${(elapsed_time / this.requests).toFixed(2)} seconds`,
+        );
+        // requests/second
+        console.log(`Requests per second: ${(this.requests / elapsed_time).toFixed(2)}`);
+    }
+
     async _fetch(...args: Parameters<typeof fetch>) {
         return await fetch(...args);
     }
     async fetch(...args: Parameters<typeof fetch>) {
+        this.requests++;
+        // const redOpen = "\x1b[31m";
+        // const redClose = "\x1b[0m";
+        // console.log(`${redOpen}${this.requests++}${redClose}`);
         const [url, requestInit] = args;
         const response = await this.page.evaluate(
             async ([requestUrl, requestOptions]) => {

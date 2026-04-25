@@ -1,14 +1,16 @@
 import * as v from "valibot";
 import type { Session } from "../session";
-import { download_attempt } from "./submission_attempt";
-import { BASE_URL } from "../utils";
+import { BASE_URL, createBatchGenerator } from "../utils";
 import { logger } from "../utils";
 import type { Element } from "domparser-rs";
 import type { Document } from "domparser-rs";
 import { DOMParser } from "domparser-rs";
 
 export type ProgressTypes = "add" | "complete";
-export async function get_submission(url: URL, session: Session) {
+export async function* get_submission(
+    url: URL,
+    session: Session,
+): AsyncGenerator<FileInfo> {
     //
     const response = await session.get(url);
     const content = await response.text();
@@ -17,10 +19,10 @@ export async function get_submission(url: URL, session: Session) {
     const href = html.querySelector('a[href*="/grading/view"]')?.getAttribute("href");
     if (!href) {
         logger.debug("error");
-        return null;
+        return;
     }
     const assignment_link = new URL(href, BASE_URL);
-    return await get_answers(assignment_link, session);
+    yield* get_answers(assignment_link, session);
 }
 export type HTMLFileInfo = {
     filename: `${string}.html`;
@@ -64,20 +66,18 @@ export function update_progress_bar(
     progress_callback(type)({ detail: upgrade_types[identifier] });
 }
 
-export async function get_answers(url: URL, session: Session) {
+export async function* get_answers(url: URL, session: Session): AsyncGenerator<FileInfo> {
     const url_no_query = new URL(url.pathname, url.origin);
     const response = await session.get(url_no_query);
     const parser = new DOMParser();
     const content = await response.text();
     const html = parser.parseFromString(content, "text/html");
-    const html2 = parser.parseFromString(content, "text/html");
-    const tasks: Promise<FileInfo[] | FileInfo>[] = [];
-    tasks.push(
-        push_progress("questions", download_questions(html, url_no_query, session)),
-    );
-    // tasks.push(download_attempt(html2, url_no_query, session));
-    const files = (await Promise.all(tasks)).flat().filter((file) => !!file);
-    return files;
+    // const question_task = push_progress(
+    //     "questions",
+    //     download_questions(html, url_no_query, session),
+    // );
+    const question_task = download_questions(html, url_no_query, session);
+    yield* createBatchGenerator([question_task]);
 }
 
 export const AnnotationSchema = v.looseObject({
@@ -109,11 +109,11 @@ export const AnnotationSchema = v.looseObject({
     ),
 });
 export type Annotation = v.InferOutput<typeof AnnotationSchema>;
-async function download_questions(
+async function* download_questions(
     html: Document,
     url: URL,
     session: Session,
-): Promise<FileInfo> {
+): AsyncGenerator<HTMLFileInfo, void, unknown> {
     const current_id = url.pathname.match(/\/(\d+)\/?$/)![1];
     const url_no_id = new URL(url.pathname.replace(/\/\d+\/?$/, "/"), url.origin);
     const questions = html.querySelectorAll('div[data-cy="submission-button"]');
@@ -126,22 +126,21 @@ async function download_questions(
         question_links.push(link);
     });
     const parser = new DOMParser();
-    const results = await Promise.all(
-        question_links.map(async (link) => {
-            if (link === current_id) {
-                return html;
-            } else {
-                const url = new URL(link, url_no_id);
-                const response = await session.get(url);
-                return parser.parseFromString(await response.text(), "text/html");
-            }
-        }),
-    );
+    const intermediate = question_links.map(async function* (link: string) {
+        if (link === current_id) {
+            yield html;
+        } else {
+            const url = new URL(link, url_no_id);
+            const response = await session.get(url);
+            yield parser.parseFromString(await response.text(), "text/html");
+        }
+    });
+    const results = createBatchGenerator(intermediate);
     const schemes = {
         "data-js-grading-panel": grading_scheme_v1,
         "data-js-review-panel": grading_scheme_v2,
     } as const;
-    results.map((question_html) => {
+    for await (const question_html of results) {
         for (const [query, callback] of Object.entries(schemes)) {
             const grading_panel = question_html.querySelector(`div[${query}]`);
             if (!grading_panel) {
@@ -150,10 +149,10 @@ async function download_questions(
             callback(main, grading_panel);
             break;
         }
-    });
-    return {
+    }
+    yield {
         filename: "grading_panel.html",
-        content: page.documentElement.outerHTML,
+        content: page.documentElement!.outerHTML,
         directory: "",
     };
 }

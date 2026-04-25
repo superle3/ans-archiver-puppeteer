@@ -1,29 +1,29 @@
 import { fetch_html } from "../browser/utils";
 import type { Session } from "../session";
-import { BASE_URL, joinPath, logger } from "../utils";
-import type { FileInfo } from "./submissions";
-import { update_progress_bar, get_answers } from "./submissions";
+import { BASE_URL, createBatchGenerator, joinPath, logger } from "../utils";
+import { update_progress_bar, get_answers, type FileInfo } from "./submissions";
 import { DOMParser, type Document } from "domparser-rs";
 
-async function download_grading(doc: Document, session: Session) {
+async function* download_grading(doc: Document, session: Session) {
     const results_href = doc.querySelector('a[href*="/results/"]')?.getAttribute("href");
     if (!results_href) {
-        return [];
+        return;
     }
     const url = new URL(results_href, BASE_URL);
     const html = await fetch_html(url, session);
-    return await download_results(html, session);
+    yield* download_results(html, session);
 }
-async function download_results(doc: Document, session: Session): Promise<FileInfo[]> {
+async function* download_results(doc: Document, session: Session) {
     const el = doc.querySelector('a[href*="/grading/"]');
-    if (!el) return [];
+    if (!el) return;
     const url = new URL(el.getAttribute("href")!, BASE_URL);
-    const files = await download_answer(url, session);
     const dir = parse_title_from_results(doc);
-    return files.map((file) => ({
-        ...file,
-        directory: joinPath(file.directory, dir),
-    }));
+    for await (const file of download_answer(url, session)) {
+        yield {
+            ...file,
+            directory: joinPath(file.directory, dir),
+        };
+    }
 }
 
 export async function get_courses_navigation(session: Session) {
@@ -38,47 +38,41 @@ export async function get_courses_navigation(session: Session) {
     return url;
 }
 
-export async function download_current_results(
+export async function* download_current_results(
     href: string,
     doc: Document,
     session: Session,
-): Promise<FileInfo[]> {
+): AsyncGenerator<FileInfo, void, unknown> {
     href = new URL(href).pathname;
-    let files: FileInfo[] = [];
     if (href.startsWith("/results")) {
-        return await download_results(doc, session);
+        yield* download_results(doc, session);
     } else if (href.startsWith("/digital_test/results")) {
-        return await download_from_description(doc, session);
+        yield* download_from_description(doc, session);
     } else if (/assignments\/\d+(?!\/grading)/.test(href)) {
-        return await download_from_description(doc, session);
+        yield* download_from_description(doc, session);
     } else if (/assignments(?!\/\d+)/.test(href)) {
-        return await download_from_assignments(doc, session);
+        yield* download_from_assignments(doc, session);
     } else if (href.includes("grading/")) {
-        return await download_grading(doc, session);
+        yield* download_grading(doc, session);
     } else if (href.endsWith("courses")) {
-        return await download_from_courses(doc, session);
+        yield* download_from_courses(doc, session);
     } else if (href.startsWith("/digital_test/subsets")) {
         // not implemented
-        return [];
     } else {
+        console.trace();
         console.error(`url not implemented href=${href}`);
-        return [];
     }
-    return [...files, ...files_with_pdfs];
 }
-async function download_from_courses(
-    doc: Document,
-    session: Session,
-): Promise<FileInfo[]> {
-    const courses: string[] = [];
+const parse_courses_from_navigation = async function* (doc: Document, session: Session) {
     let new_doc: Document = doc;
     while (true) {
-        new_doc.querySelectorAll('a[href^="/routing/courses/"]').forEach((el) => {
+        for (const el of new_doc.querySelectorAll('a[href^="/routing/courses/"]')) {
             const href = el.getAttribute("href");
+            const course_name = el.textContent?.trim() || "unknown_course";
             if (href) {
-                courses.push(new URL(href, BASE_URL).href);
+                yield { href: new URL(href, BASE_URL).href, name: course_name };
             }
-        });
+        }
         const more_pages_href = new_doc
             .querySelector("*[data-js-pagy-load-more]")
             ?.querySelector('a[href*="courses"]')
@@ -89,16 +83,33 @@ async function download_from_courses(
         const url = new URL(more_pages_href, BASE_URL);
         new_doc = await fetch_html(url, session);
     }
-    const files = await Promise.all(
-        Array.from(new Set(courses)).map(async (course) => {
-            update_progress_bar("add", "courses");
-            const html = await fetch_html(new URL(course), session);
-            const result = await download_from_assignments(html, session);
-            update_progress_bar("complete", "courses");
-            return result;
-        }),
-    );
-    return files.flat().filter((file) => !!file);
+};
+async function* download_from_courses(doc: Document, session: Session) {
+    const courses = new Set<string>();
+    const course_names: string[] = [];
+    const courseGenerators = async function* () {
+        for await (const {
+            href: course,
+            name: course_name,
+        } of parse_courses_from_navigation(doc, session)) {
+            course_names.push(course_name);
+            if (courses.has(course)) {
+                continue;
+            }
+            courses.add(course);
+            yield (async function* () {
+                update_progress_bar("add", "courses");
+                try {
+                    const html = await fetch_html(new URL(course), session);
+                    yield* await download_from_assignments(html, session);
+                } finally {
+                    update_progress_bar("complete", "courses");
+                }
+            })();
+        }
+    };
+    yield* createBatchGenerator(courseGenerators());
+    console.log(course_names, course_names.length);
 }
 function parse_title_from_results(doc: Document): string {
     const breadcrumbs = doc.querySelectorAll("li.breadcrumb-item-wrapper");
@@ -120,47 +131,38 @@ function sanitize_directories(dirs: string[]): string[] {
     return dirs.map((dir) => sanitize_directory(dir));
 }
 
-async function download_from_assignments(doc: Document, session: Session) {
-    const files: Promise<(FileInfo | void)[]>[] = [];
-    doc.querySelectorAll('a[href*="/go_to"').forEach((el) =>
-        files.push(
-            (async () => {
-                update_progress_bar("add", "assignments");
-                const href = el.getAttribute("href")!;
-                const url = new URL(href, BASE_URL);
-                const response = await session.get(url);
-                const content = await response.text();
-                const parser = new DOMParser();
-                const new_doc = parser.parseFromString(content, "text/html");
-                logger.info(response.url);
-                const files = await download_current_results(
-                    response.url,
-                    new_doc,
-                    session,
-                );
-                update_progress_bar("complete", "assignments");
-                return files;
-            })(),
-        ),
+async function* download_from_assignments(doc: Document, session: Session) {
+    const generators = doc.querySelectorAll('a[href*="/go_to"]');
+    const gen2 = generators.map((el) =>
+        (async function* () {
+            update_progress_bar("add", "assignments");
+            const href = el.getAttribute("href")!;
+            const url = new URL(href, BASE_URL);
+            const response = await session.get(url);
+            const content = await response.text();
+            const parser = new DOMParser();
+            const new_doc = parser.parseFromString(content, "text/html");
+            yield* download_current_results(response.url, new_doc, session);
+            update_progress_bar("complete", "assignments");
+        })(),
     );
-    const await_files = await Promise.all(files);
-    return await_files.flat().filter((file) => !!file);
+    yield* createBatchGenerator(gen2);
 }
 
-async function download_from_description(doc: Document, session: Session) {
-    const el = doc.querySelector('a[href*="/results/"');
+async function* download_from_description(doc: Document, session: Session) {
+    const el = doc.querySelector('a[href*="/results/"]');
     const href = el?.getAttribute("href");
     if (!href) {
-        return [];
+        return;
     }
     const results_href = new URL(href, BASE_URL);
     const response = await session.get(results_href);
     const content = await response.text();
     const parser = new DOMParser();
     const new_doc = parser.parseFromString(content, "text/html");
-    return await download_current_results(results_href.href, new_doc, session);
+    yield* download_current_results(results_href.href, new_doc, session);
 }
 // console.log(answers[0]);
-async function download_answer(url: URL, session: Session) {
-    return await get_answers(new URL(url.href), session);
+async function* download_answer(url: URL, session: Session) {
+    yield* get_answers(new URL(url.href), session);
 }

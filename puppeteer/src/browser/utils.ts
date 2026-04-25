@@ -18,11 +18,8 @@ export async function parseColor(input: string) {
     }, input);
 }
 export async function fetch_html(url: URL, session: Session) {
-    const content = await session.page.evaluate(async (url: string) => {
-        const response = await fetch(url);
-        const content = await response.text();
-        return content;
-    }, url.toString());
+    const response = await session.get(url);
+    const content = await response.text();
     const parser = new DOMParser();
     return parser.parseFromString(content, "text/html");
 }

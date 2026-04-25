@@ -1,26 +1,42 @@
-/// <reference types="eslint" />
-import typescriptPlugin from "@typescript-eslint/eslint-plugin";
-import { parser } from "typescript-eslint";
+//@ts-check
+import { defineConfig } from "eslint/config";
+import globals from "globals";
+import { parser, configs } from "typescript-eslint";
+import js from "@eslint/js";
 
-/** @type {import('eslint').Linter.Config} */
-export default [
+const files = ["puppeteer/src/**/*.ts"];
+export default defineConfig(
     {
         ignores: ["dist/**", "node_modules/**"],
-        files: ["extension/src/**/*.ts", "puppeteer/src/**/*.ts"],
+        files,
+        extends: [configs.recommended, js.configs.recommended, configs.strict],
+    },
+    {
+        files,
         languageOptions: {
             parser,
-        },
-        plugins: {
-            "@typescript-eslint": typescriptPlugin,
+            globals: {
+                ...globals.node,
+                ...globals.browser,
+                ...globals.es2021,
+            },
         },
         rules: {
+            "no-unused-vars": "off",
             "@typescript-eslint/no-unused-vars": [
                 "error",
                 {
                     varsIgnorePattern: "^_",
+                    caughtErrorsIgnorePattern: "^_",
+                    argsIgnorePattern: "^_",
+                    enableAutofixRemoval: {
+                        imports: true,
+                    },
                 },
             ],
             "@typescript-eslint/consistent-type-imports": "error",
+            "@typescript-eslint/no-non-null-assertion": "off",
         },
+        extends: [configs.recommended, configs.strict],
     },
-];
+);

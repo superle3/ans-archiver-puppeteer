@@ -1,86 +1,28 @@
-import { logger } from "../utils";
+import { BASE_URL, logger } from "../utils";
 import type { Session } from "../session";
 import type { Annotation, PdfFileInfo } from "./submissions";
 import { AnnotationSchema } from "./submissions";
-import { parseColor } from "../browser/utils";
 import * as v from "valibot";
 
-export async function annotate_pdf_pymudf(
-    doc: PyMuPDFDocument,
-    annotation_data: Annotation,
-    html: Document,
-) {
-    const content = annotation_data.content;
-    const point_comments = content.filter((annotation) => annotation.type === "point");
-    const drawings = content.filter((annotation) => annotation.type === "drawing");
-    const page_numbers = new Set(content.map((comment) => comment.page).filter((t) => t));
-    const pages = Object.fromEntries(
-        Array.from(page_numbers).map((page) => [page, doc.getPage(page - 1)]),
-    );
-
-    for (const comment of point_comments) {
-        const turbo_frame = html.querySelector(
-            `turbo-frame[id="annotation_${comment.uuid}"]`,
-        );
-        if (!turbo_frame) {
-            console.error(`turbo-frame not found for`, comment);
-            continue;
-        }
-        const article = turbo_frame.querySelector("article");
-        if (!article) {
-            console.error(`article not found for`, comment);
-            continue;
-        }
-        const page_count = comment.page;
-        const { x, y } = comment;
-        const page = pages[page_count];
-        const text = article.textContent.trim().replace(/(["\\])/g, "\\$1");
-        page.addTextAnnotation({ x, y }, text);
-    }
-    for (const drawing of drawings) {
-        const page_count = drawing.page;
-        const width = drawing.width / 2;
-
-        const parsed_color = parseColor(drawing.color);
-        const color_rec = {
-            r: parsed_color[0] / 255,
-            g: parsed_color[1] / 255,
-            b: parsed_color[2] / 255,
-        };
-        const page = pages[page_count];
-        const lines = drawing.lines;
-        for (let i = 0; i < lines.length - 1; i++) {
-            const point1 = { x: lines[i][0], y: lines[i][1] };
-            const point2 = { x: lines[i + 1][0], y: lines[i + 1][1] };
-            page.drawLine(point1, point2, color_rec, drawing.width);
-        }
-    }
-    return doc;
-}
-export async function download_pdf(
-    element: Element,
+export async function* download_pdf(
+    pdf_url: URL,
     html: Document,
     session: Session,
-): Promise<PdfFileInfo> {
-    const pdf_href = element.getAttribute("data-url")!;
-    const pdf_url = new URL(pdf_href);
+): AsyncGenerator<PdfFileInfo> {
     const filename =
-        (pdf_url.searchParams.get("filename") as `${string}.pdf`) ?? "attempt_scan.pdf";
-    const response = await session.get(pdf_url);
-    const raw_pdf_content = await response.blob();
-    const PyMuPDF = await loadPyMuPDF();
-    const pdf_doc = await PyMuPDF.open(raw_pdf_content);
-    const annotations = await get_annotations_from_html(html, pdf_url, session);
-    const annotated_pdf = annotate_pdf_pymudf(pdf_doc, annotations, html);
-    const content = annotated_pdf.saveAsBlob();
-    annotated_pdf.close();
-    return {
+        pdf_url.searchParams.get("filename")?.replace(/\.pdf$/, "") ?? "attempt_scan";
+    const [raw_pdf_content, annotations] = await Promise.all([
+        session.get_blob(pdf_url),
+        get_annotations_from_html(html, pdf_url, session),
+    ]);
+    yield {
         filename,
         directory: "",
-        content,
+        content: raw_pdf_content,
+        annotations,
     };
 }
-export async function get_annotations_from_html(
+async function get_annotations_from_html(
     doc: Document,
     url: URL,
     session: Session,
@@ -109,6 +51,14 @@ export async function get_annotations_from_html(
     try {
         const annotation_data = v.safeParse(AnnotationSchema, await response.json());
         if (annotation_data.success) {
+            annotation_data.output.content.forEach((el) => {
+                if (el.type !== "drawing" && el.type !== "point") {
+                    logger.info(
+                        `Unknown annotation type: ${el["type"]}, it won't be added. Add an issue if you want it to be supported!, fromURL=${url}`,
+                    );
+                    logger.debug(JSON.stringify(el, null, 2));
+                }
+            });
             return annotation_data.output;
         } else {
             console.error("validating failed", annotation_data.issues);

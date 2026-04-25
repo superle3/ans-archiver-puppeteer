@@ -63,7 +63,7 @@ export async function* createBatchGenerator<V, R, N>(
               }
         >
     >;
-    let promises: PromiseGenerator = new Map();
+    const promises: PromiseGenerator = new Map();
     let promiseId = 0;
     const push_iter = (obj: PushGenerator) => {
         const index = promiseId;

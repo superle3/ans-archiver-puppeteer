@@ -1,5 +1,5 @@
 import puppeteer from "puppeteer-core";
-import { exec, spawn } from "child_process";
+import { spawn } from "child_process";
 import { download_current_results, get_courses_navigation } from "./webscraper/navigate";
 import { fetch_html } from "./browser/utils";
 import { initialize_page, initialize_session } from "./browser/puppeteer_objects";
@@ -19,7 +19,7 @@ const main = async () => {
             console.log(isActive.status);
             throw new Error("No active debugging session");
         }
-    } catch (e) {
+    } catch (_e) {
         console.log("No active debugging session found, launching Chrome...");
         console.log("spawning: ", process.env.CHROME_EXECUTABLE_PATH || "chrome");
         const res = await spawn(

@@ -97,9 +97,15 @@ export class Session {
     async get(endpoint: string | URL, options: RequestInit = {}) {
         return await this.request(endpoint, { ...options, method: "GET" });
     }
-
-    async evaluate(...args: Parameters<Page["evaluate"]>) {
-        return await this.page.evaluate(...args);
+    async get_blob(endpoint: string | URL, options: RequestInit = {}) {
+        return await this.page.evaluate(
+            async ([requestUrl, requestOptions]) => {
+                const response = await fetch(requestUrl, requestOptions);
+                const blob = await response.blob();
+                return blob;
+            },
+            [endpoint.toString(), options] as const,
+        );
     }
 
     async request(endpoint: string | URL, options: RequestInit = {}) {

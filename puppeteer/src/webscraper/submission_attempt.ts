@@ -1,50 +1,56 @@
 import type { Session } from "../session";
+import { createBatchGenerator, logger } from "../utils";
 import { download_pdf } from "./submission_pdf";
-import type { FileInfo, PdfFileInfo } from "./submissions";
-import { createAnswerHtml, push_progress } from "./submissions";
+import type { FileInfo } from "./submissions";
+import { createAnswerHtml } from "./submissions";
 import * as v from "valibot";
 
-export async function download_attempt(
+export async function* download_attempt(
     html: Document,
     url: URL,
     session: Session,
-): Promise<FileInfo[]> {
-    const files: Promise<PdfFileInfo | FileInfo>[] = [];
+): AsyncGenerator<FileInfo> {
+    const pdf_urls: URL[] = [];
     html.querySelectorAll(
         'button[data-url][data-file-extension=".pdf"][data-file-type="pdf"]',
     ).forEach((element) => {
-        // const file = download_pdf(element, html, session);
-        // files.push(push_progress("attempt_pdf", file));
+        const pdf_href = element.getAttribute("data-url")!;
+        if (pdf_href) {
+            pdf_urls.push(new URL(pdf_href));
+        } else {
+            logger.warn("PDF button without data-url found, skipping.");
+        }
     });
-
-    html_attempt: {
-        break html_attempt;
+    const pdf_tasks = pdf_urls.map((pdf_url) => download_pdf(pdf_url, html, session));
+    const html_task = (async function* () {
         const file = {
             content: "",
             directory: "" as const,
             filename: "attempt.html" as const,
+            type: "html" as const,
         };
         try {
             const html_clone = html.cloneNode(true) as Document;
             await extract_attempt_html_breakable(html_clone);
-            file.content = html_clone.documentElement.outerHTML;
+            file.content = html_clone.documentElement!.outerHTML;
             // Force a reflow by reading a layout property
-            document.body.innerHTML = html_clone.body.innerHTML;
+            document.body.innerHTML = html_clone.body!.innerHTML;
             // Then manually copy attributes from the clone's body to the real body
-            for (const attr of html_clone.body.attributes) {
+            for (const attr of html_clone.body!.attributes) {
                 document.body.setAttribute(attr.name, attr.value);
             }
-            files.push(
-                push_progress("attempt_html", new Promise((resolve) => resolve(file))),
-            );
-            break html_attempt;
+            yield file;
+            // files.push(
+            //     push_progress("attempt_html", new Promise((resolve) => resolve(file))),
+            // );
+            return;
         } catch (e) {
             console.error("fancy html extraction failed", e);
         }
         const attempt_el = html.querySelector(
             "div[data-current-user-id][data-assignment-id]",
         );
-        if (!(attempt_el instanceof HTMLElement)) break html_attempt;
+        if (!(attempt_el instanceof HTMLElement)) return;
         const { main, page } = createAnswerHtml(html);
         attempt_el.style.cssText = "";
         main.append(attempt_el);
@@ -52,13 +58,14 @@ export async function download_attempt(
         if (content_ids instanceof HTMLElement) {
             main.append(content_ids);
         }
-        file.content = page.documentElement.outerHTML;
-        files.push(
-            push_progress("attempt_html", new Promise((resolve) => resolve(file))),
-        );
-    }
-    const fullfilled_pdfs = await Promise.all(files);
-    return fullfilled_pdfs;
+        file.content = page.documentElement!.outerHTML;
+        yield file;
+        // files.push(
+        //     push_progress("attempt_html", new Promise((resolve) => resolve(file))),
+        // );
+    })();
+    const tasks: AsyncGenerator<FileInfo>[] = [...pdf_tasks, html_task];
+    yield* createBatchGenerator(tasks);
 }
 
 async function extract_attempt_html_breakable(html: Document) {
@@ -71,7 +78,7 @@ async function extract_attempt_html_breakable(html: Document) {
     )!;
     const annot_panel = attempt_container.querySelector("#annotations-panel")!;
     function parents(node: Node | null) {
-        var nodes = [node];
+        const nodes = [node];
         for (; node; node = node.parentNode) {
             nodes.unshift(node);
         }
@@ -79,12 +86,12 @@ async function extract_attempt_html_breakable(html: Document) {
     }
 
     function commonAncestor(node1: Node, node2: Node) {
-        var parents1 = parents(node1);
-        var parents2 = parents(node2);
+        const parents1 = parents(node1);
+        const parents2 = parents(node2);
 
         if (parents1[0] != parents2[0]) throw "No common ancestor!";
 
-        for (var i = 0; i < parents1.length; i++) {
+        for (let i = 0; i < parents1.length; i++) {
             if (parents1[i] != parents2[i]) return parents1[i - 1];
         }
     }
@@ -103,7 +110,7 @@ async function extract_attempt_html_breakable(html: Document) {
     await applyHighlights(html);
 }
 
-const _exampleResult = [
+const _fetch_return = [
     {
         identifier: "30f3e1c0-f3e1-4c5a-8b6d-0e1f3e1c0f3e",
         can_delete: false,
@@ -151,7 +158,7 @@ async function applyHighlights(doc: Document) {
             return v.parse(HighlightResponseSchema, content);
         }),
     );
-    const user_id = document
+    const _user_id = document
         .querySelector("[data-current-user-id]")
         ?.getAttribute("data-current-user-id");
     const injected_script = (
@@ -176,9 +183,9 @@ async function applyHighlights(doc: Document) {
         };
         async function getRangy() {
             const [rangy] = await Promise.all([
-                //@ts-ignore
+                //@ts-expect-error - todo in the future
                 import("rangy/lib/rangy-core"),
-                //@ts-ignore
+                //@ts-expect-error - todo in the future
                 import("rangy/lib/rangy-classapplier"),
             ]);
             return rangy.default;

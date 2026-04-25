@@ -1,6 +1,6 @@
 import { fetch_html } from "../browser/utils";
 import type { Session } from "../session";
-import { BASE_URL, createBatchGenerator, joinPath, logger } from "../utils";
+import { BASE_URL, createBatchGenerator, joinPath } from "../utils";
 import { update_progress_bar, get_answers, type FileInfo } from "./submissions";
 import { DOMParser, type Document } from "domparser-rs";
 
@@ -125,7 +125,7 @@ function parse_title_from_results(doc: Document): string {
     return "/" + sanitize_directories([course, assignment_name]).join("/");
 }
 function sanitize_directory(dir: string): string {
-    return dir.replace(/[\\\/:\?\*\"\<\>\|]/g, "_");
+    return dir.replace(/[\\/:?*"<>|]/g, "_");
 }
 function sanitize_directories(dirs: string[]): string[] {
     return dirs.map((dir) => sanitize_directory(dir));

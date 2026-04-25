@@ -3,15 +3,14 @@ import type { Session } from "../session";
 import { BASE_URL, createBatchGenerator } from "../utils";
 import { logger } from "../utils";
 import type { Element } from "domparser-rs";
-import type { Document } from "domparser-rs";
 import { DOMParser } from "domparser-rs";
+import { download_attempt } from "./submission_attempt";
 
 export type ProgressTypes = "add" | "complete";
 export async function* get_submission(
     url: URL,
     session: Session,
 ): AsyncGenerator<FileInfo> {
-    //
     const response = await session.get(url);
     const content = await response.text();
     const parser = new DOMParser();
@@ -25,15 +24,17 @@ export async function* get_submission(
     yield* get_answers(assignment_link, session);
 }
 export type HTMLFileInfo = {
-    filename: `${string}.html`;
+    filename: string;
+    type: "html";
     content: string;
     directory: string;
 };
 export type FileInfo = HTMLFileInfo | PdfFileInfo;
 export type PdfFileInfo = {
-    filename: `${string}.pdf`;
+    filename: string;
     content: Blob;
     directory: string;
+    annotations: Annotation;
 };
 export const upgrade_types = {
     attempt_pdf: "Attemps as pdfs",
@@ -43,7 +44,7 @@ export const upgrade_types = {
     assignments: "Assignments",
 } as const;
 
-export async function push_progress<T extends unknown>(
+export async function push_progress<T>(
     identifier: keyof typeof upgrade_types,
     promise: Promise<T>,
 ) {
@@ -54,7 +55,6 @@ export async function push_progress<T extends unknown>(
 }
 
 const progress_callback =
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     (_type: ProgressTypes, _element?: HTMLElement) => (_obj: { detail: string }) => {
         return;
     };
@@ -77,7 +77,8 @@ export async function* get_answers(url: URL, session: Session): AsyncGenerator<F
     //     download_questions(html, url_no_query, session),
     // );
     const question_task = download_questions(html, url_no_query, session);
-    yield* createBatchGenerator([question_task]);
+    const answer_task = download_attempt(html, url_no_query, session);
+    yield* createBatchGenerator([question_task, answer_task]);
 }
 
 export const AnnotationSchema = v.looseObject({
@@ -151,9 +152,10 @@ async function* download_questions(
         }
     }
     yield {
-        filename: "grading_panel.html",
+        filename: "grading_panel",
         content: page.documentElement!.outerHTML,
         directory: "",
+        type: "html",
     };
 }
 

@@ -1,7 +1,6 @@
 import puppeteer from "puppeteer-core";
 import { spawn } from "child_process";
 import { download_current_results, get_courses_navigation } from "./webscraper/navigate";
-import { fetch_html } from "./browser/utils";
 import { initialize_page, initialize_session } from "./browser/puppeteer_objects";
 import { BASE_URL, sleep } from "./utils";
 import path from "path";
@@ -51,7 +50,7 @@ const main = async () => {
     const session = initialize_session();
     const temp_url = await get_courses_navigation(session);
     const url = new URL(temp_url.origin + temp_url.pathname);
-    const url_content = await fetch_html(url, session);
+    const url_content = session.fetch_html(url);
     const base_dir = path.join(process.cwd(), "downloads");
     const directories: Set<string> = new Set();
     for await (const file of download_current_results(

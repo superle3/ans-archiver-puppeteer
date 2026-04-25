@@ -55,6 +55,29 @@ export class Session {
         this.page = page;
     }
 
+    async fetch_html(url: URL) {
+        const response = await this.get(url);
+        const content = await response.text();
+        const parser = new DOMParser();
+        return parser.parseFromString(content, "text/html");
+    }
+
+    async parseColor(input: string) {
+        return await this.page.evaluateHandle((input: string) => {
+            const div = document.createElement("div");
+            div.style.color = input;
+            const m = div.style.color.match(
+                /^rgb\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/i,
+            );
+            const [, r, g, b] = m ?? [];
+            if (!r || !g || !b) {
+                throw new Error("Colour " + input + " could not be parsed." + m);
+            } else {
+                return [r, g, b].map((x) => parseInt(x, 10));
+            }
+        }, input);
+    }
+
     stats() {
         const elapsed_time = (performance.now() - this.start_time) / 1000;
         console.log(`Total requests: ${this.requests}`);

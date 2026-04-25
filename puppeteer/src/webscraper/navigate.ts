@@ -1,4 +1,3 @@
-import { fetch_html } from "../browser/utils";
 import type { Session } from "../session";
 import { BASE_URL, createBatchGenerator, joinPath } from "../utils";
 import { update_progress_bar, get_answers, type FileInfo } from "./submissions";
@@ -10,7 +9,7 @@ async function* download_grading(doc: Document, session: Session) {
         return;
     }
     const url = new URL(results_href, BASE_URL);
-    const html = await fetch_html(url, session);
+    const html = await session.fetch_html(url);
     yield* download_results(html, session);
 }
 async function* download_results(doc: Document, session: Session) {
@@ -27,7 +26,7 @@ async function* download_results(doc: Document, session: Session) {
 }
 
 export async function get_courses_navigation(session: Session) {
-    const html = await fetch_html(BASE_URL, session);
+    const html = await session.fetch_html(BASE_URL);
     const href = html
         .querySelector('a[data-cy="university-courses-link"]')
         ?.getAttribute("href");
@@ -81,7 +80,7 @@ const parse_courses_from_navigation = async function* (doc: Document, session: S
             break;
         }
         const url = new URL(more_pages_href, BASE_URL);
-        new_doc = await fetch_html(url, session);
+        new_doc = await session.fetch_html(url);
     }
 };
 async function* download_from_courses(doc: Document, session: Session) {
@@ -100,7 +99,7 @@ async function* download_from_courses(doc: Document, session: Session) {
             yield (async function* () {
                 update_progress_bar("add", "courses");
                 try {
-                    const html = await fetch_html(new URL(course), session);
+                    const html = await session.fetch_html(new URL(course));
                     yield* await download_from_assignments(html, session);
                 } finally {
                     update_progress_bar("complete", "courses");

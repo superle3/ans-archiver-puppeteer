@@ -1,4 +1,4 @@
-import { parseColor } from "../browser/utils";
+import type { Session } from "../session";
 import type { Annotation } from "./submissions";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -8,6 +8,7 @@ export async function annotate_pdf_pymudf(
     doc: PyMuPDFDocument,
     annotation_data: Annotation,
     html: Document,
+    session: Session,
 ) {
     const content = annotation_data.content;
     const point_comments = content.filter((annotation) => annotation.type === "point");
@@ -40,7 +41,7 @@ export async function annotate_pdf_pymudf(
         const page_count = drawing.page;
         const _width = drawing.width / 2;
 
-        const parsed_color = parseColor(drawing.color);
+        const parsed_color = session.parseColor(drawing.color);
         const color_rec = {
             r: parsed_color[0] / 255,
             g: parsed_color[1] / 255,

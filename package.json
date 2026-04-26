@@ -12,7 +12,8 @@
         "watch:extension": "tsx esbuild.config.mts extension --watch",
         "build:puppeteer": "tsx esbuild.config.mts puppeteer",
         "fetch": "npm run build:extension & dotenv -e .env -- tsx puppeteer/src/main.ts",
-        "lint:fix": "eslint --fix"
+        "lint:fix": "eslint --fix",
+        "annotater": "dotenv -e .env -- tsx scripts/pdf_annotater.ts"
     },
     "devDependencies": {
         "@types/node": "^25.6.0",

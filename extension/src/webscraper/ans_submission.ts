@@ -1,7 +1,6 @@
-import { BASE_URL } from "../utils";
-import { logger } from "../utils";
-import type { Session } from "../session";
-import { get_submission, type FileInfo } from "./submissions";
+import type { Session } from "../session/session";
+import type { FileInfo } from "../utils/types_utils";
+import { BASE_URL, logger } from "../utils/world";
 
 type CourseInfo = {
     name: string;

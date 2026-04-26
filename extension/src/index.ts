@@ -1,17 +1,12 @@
 import { downloadZip } from "client-zip";
 import { Session } from "./session/session";
-// import {
-//     type ProgressTypes,
-//     type FileInfo,
-//     type HTMLFileInfo,
-//     type PdfFileInfo,
-//     update_progress_bar,
-//     get_answers,
-// } from "./webscraper/submissions";
-import { initializeGlobals } from "./utils/world";
+import { BASE_URL, joinPath } from "./utils/world";
+import { download_attempt } from "./webscraper/submission_attempt";
+import { download_questions } from "./webscraper/download_questions";
+import { download_current_results, get_courses_navigation } from "./webscraper/navigate";
 
-initializeGlobals();
 function main(href: string) {
+    return;
     setTimeout(() => {
         try {
             main_timeout(href);
@@ -22,6 +17,7 @@ function main(href: string) {
 }
 const DOWNLOAD_BUTTON_ID = "download_button_ans_archiver";
 const PROGRESS_ELEMENT_ID = "download_progress_ans_archiver";
+type ProgressTypes = "add" | "complete";
 let progresses: Record<
     string,
     {
@@ -93,11 +89,13 @@ function main_timeout(href: string) {
         // progressBar.style.display = "inline";
         downloading = true;
         const session = new Session(BASE_URL);
-        const fetched_files = await download_current_results(href, document, session);
-        const all_files = await print_html_files(fetched_files);
+        const fetched_files = await Array.fromAsync(
+            download_current_results(href, document, session),
+        );
+        // const all_files = await print_html_files(fetched_files);
 
         const zipfile = await downloadZip(
-            all_files
+            fetched_files
                 .filter((file) => !!file)
                 .map((file) => ({
                     name: joinPath(file.directory, file.filename),
@@ -115,11 +113,12 @@ function main_timeout(href: string) {
         progressBar.hidePopover();
     });
 }
-window.addEventListener("popstate", () => {
-    const href = window.location.href;
-    logger.info(href);
-    main(href);
-});
+// window.addEventListener("popstate", () => {
+//     const href = window.location.href;
+//     logger.info(href);
+//     main(href);
+// });
+
 function watchHistoryEvents() {
     const { pushState, replaceState } = window.history;
 
@@ -139,10 +138,30 @@ function watchHistoryEvents() {
 }
 watchHistoryEvents();
 let oldHref = window.location.href;
-window.addEventListener("pushState1", () => {
-    const href = window.location.href;
-    if (oldHref === href) return;
-    oldHref = href;
-    logger.info(href);
-    main(href);
-});
+// window.addEventListener("pushState1", () => {
+//     const href = window.location.href;
+//     if (oldHref === href) return;
+//     oldHref = href;
+//     logger.info(href);
+//     main(href);
+// });
+declare global {
+    var ans_archiver: {
+        download_attempt: typeof download_attempt;
+        download_questions: typeof download_questions;
+        get_courses_navigation: typeof get_courses_navigation;
+        download_current_results: typeof download_current_results;
+        fetch_html: (url: URL) => Promise<Document>;
+    };
+}
+
+const session = new Session(BASE_URL);
+window.ans_archiver = {
+    download_attempt: (html: Document, url: URL) => download_attempt(html, url, session),
+    download_questions: (html: Document, url: URL) =>
+        download_questions(html, url, session),
+    get_courses_navigation: () => get_courses_navigation(session),
+    download_current_results: (href: string, html: Document) =>
+        download_current_results(href, html, session),
+    fetch_html: (url) => session.fetch_html(url),
+};

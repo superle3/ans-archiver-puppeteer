@@ -1,15 +1,16 @@
-import type { Session } from "../session";
-import { createBatchGenerator, logger } from "../utils";
+// import { createBatchGenerator, logger } from "../utils";
+import type { FileInfo, HTMLFileInfo } from "../utils/types_utils";
 import { download_pdf } from "./submission_pdf";
-import type { FileInfo } from "./submissions";
-import { createAnswerHtml } from "./submissions";
 import * as v from "valibot";
+import { createAnswerHtml } from "./download_questions";
+import type { Session } from "../session/session";
+import { logger } from "../utils/world";
 
-export async function* download_attempt(
+export async function download_attempt(
     html: Document,
     url: URL,
     session: Session,
-): AsyncGenerator<FileInfo> {
+): Promise<FileInfo[]> {
     const pdf_urls: URL[] = [];
     html.querySelectorAll(
         'button[data-url][data-file-extension=".pdf"][data-file-type="pdf"]',
@@ -22,11 +23,11 @@ export async function* download_attempt(
         }
     });
     const pdf_tasks = pdf_urls.map((pdf_url) => download_pdf(pdf_url, html, session));
-    const html_task = (async function* () {
+    const html_task = (async function (): Promise<HTMLFileInfo | null> {
         const file = {
             content: "",
             directory: "" as const,
-            filename: "attempt.html" as const,
+            filename: "attempt" as const,
             type: "html" as const,
         };
         try {
@@ -39,18 +40,17 @@ export async function* download_attempt(
             for (const attr of html_clone.body!.attributes) {
                 document.body.setAttribute(attr.name, attr.value);
             }
-            yield file;
+            return file;
             // files.push(
             //     push_progress("attempt_html", new Promise((resolve) => resolve(file))),
             // );
-            return;
         } catch (e) {
             console.error("fancy html extraction failed", e);
         }
         const attempt_el = html.querySelector(
             "div[data-current-user-id][data-assignment-id]",
         );
-        if (!(attempt_el instanceof HTMLElement)) return;
+        if (!(attempt_el instanceof HTMLElement)) return null;
         const { main, page } = createAnswerHtml(html);
         attempt_el.style.cssText = "";
         main.append(attempt_el);
@@ -59,13 +59,22 @@ export async function* download_attempt(
             main.append(content_ids);
         }
         file.content = page.documentElement!.outerHTML;
-        yield file;
+        return file;
         // files.push(
         //     push_progress("attempt_html", new Promise((resolve) => resolve(file))),
         // );
     })();
-    const tasks: AsyncGenerator<FileInfo>[] = [...pdf_tasks, html_task];
-    yield* createBatchGenerator(tasks);
+    const tasks: Promise<FileInfo | null>[] = [...pdf_tasks, html_task];
+    const results = await Promise.all(tasks);
+    return results.filter((result): result is FileInfo => {
+        if (result === null) {
+            console.log(url);
+            return false;
+        } else if (result.type === "pdf") {
+            console.log(result.filename);
+        }
+        return true;
+    });
 }
 
 async function extract_attempt_html_breakable(html: Document) {
@@ -154,7 +163,7 @@ async function applyHighlights(doc: Document) {
         ids.map(async (id) => {
             const response = await fetch(`https://ans.app/responses/${id}/highlights`);
             const content = await response.json();
-            console.log(content);
+            // console.log(content);
             return v.parse(HighlightResponseSchema, content);
         }),
     );
@@ -173,8 +182,10 @@ async function applyHighlights(doc: Document) {
             if (dataAttributesArray.length > 0) {
                 for (let iter = 0; iter < anyElements.length; iter += 1) {
                     for (let iter1 = 0; iter1 < dataAttributesArray.length; iter1 += 1) {
-                        if (anyElements[iter].dataset) {
+                        if (anyElements[iter]?.dataset) {
+                            // @ts-expect-error - todo in the future
                             anyElements[iter].dataset[dataAttributesArray[iter1][0]] =
+                                // @ts-expect-error - todo in the future
                                 dataAttributesArray[iter1][1];
                         }
                     }
@@ -183,10 +194,11 @@ async function applyHighlights(doc: Document) {
         };
         async function getRangy() {
             const [rangy] = await Promise.all([
-                //@ts-expect-error - todo in the future
-                import("rangy/lib/rangy-core"),
-                //@ts-expect-error - todo in the future
-                import("rangy/lib/rangy-classapplier"),
+                // //@ts-expect-error - todo in the future
+                // import("rangy/lib/rangy-core"),
+                // //@ts-expect-error - todo in the future
+                // import("rangy/lib/rangy-classapplier"),
+                { default: 1 as any },
             ]);
             return rangy.default;
         }
@@ -206,7 +218,7 @@ async function applyHighlights(doc: Document) {
                     continue;
                 }
 
-                highlight.forEach((hl) => {
+                highlight?.forEach((hl) => {
                     const className = "highlight-identifier-" + hl.identifier;
                     const containerNode = container.querySelector(
                         `${hl.common_ancestor_node_type}[data-chnode='${hl.common_ancestor_identifier}']`,
@@ -239,6 +251,7 @@ async function applyHighlights(doc: Document) {
                         selection.moveToBookmark(bookmarkObject);
                         classApplier.applyToSelection();
                         elementSet = container.getElementsByClassName(className);
+                        // @ts-expect-error - todo in the future
                         addDataAttributesToElements(elementSet, [
                             ["highlightId", hl.identifier],
                             ["removable", hl.can_delete],
@@ -300,6 +313,6 @@ async function applyHighlights(doc: Document) {
     };
     const script = doc.createElement("script");
     const raw_script = `(${injected_script.toString()})(${JSON.stringify(highlights)}, ${JSON.stringify(ids)})`;
-    console.log(raw_script);
+    // console.log(raw_script);
     tracker?.appendChild(script);
 }

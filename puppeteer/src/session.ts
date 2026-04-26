@@ -1,4 +1,6 @@
 import type { Page } from "puppeteer-core";
+import type { FileInfo } from "../../extension/src/utils/types_utils";
+import { DOMParser } from "domparser-rs";
 
 type SerializedResponse = {
     body: string;
@@ -48,6 +50,7 @@ export class Session {
     page: Page;
     requests = 0;
     start_time = performance.now();
+    private docVar = 0;
 
     constructor(base_url: string | URL, default_headers: HeadersInit = {}, page: Page) {
         this.base_url = typeof base_url === "string" ? new URL(base_url) : base_url;
@@ -55,6 +58,70 @@ export class Session {
         this.page = page;
     }
 
+    async *get_answers(url: URL): AsyncGenerator<FileInfo> {
+        const url_no_query = new URL(url.pathname, url.origin);
+        const docVar = this.docVar++;
+        await this.page.evaluate(
+            async (url, docVar) => {
+                const response = await this.fetch(url);
+                const content = await response.text();
+                const parser = new DOMParser();
+                // @ts-expect-error don't want to add to globalThis
+                window["ans_archiver" + docVar++] = parser.parseFromString(
+                    content,
+                    "text/html",
+                );
+            },
+            url_no_query.toString(),
+            docVar,
+        );
+        // const question_task = this.page.evaluate(
+        //     async (url, docVar) => {
+        //         // @ts-expect-error don't want to add to globalThis
+        //         const html = window["ans_archiver" + docVar] as Document;
+        //         // @ts-expect-error don't want to add to globalThis
+        //         const result = await window.ans_archiver.download_questions(html, url);
+        //         return result;
+        //     },
+        //     url_no_query.toString(),
+        //     docVar,
+        // );
+        const answer_task = this.page.evaluate(
+            (url, docVar) => {
+                // @ts-expect-error don't want to add to globalThis
+                const html = window["ans_archiver" + docVar] as Document;
+                // @ts-expect-error don't want to add to globalThis
+                const result = window.ans_archiver.download_attempt(html, url);
+                console.log(result, "download_attempt result");
+                return result;
+            },
+            url_no_query.toString(),
+            docVar,
+        );
+        Promise.allSettled([answer_task]).then(() => {
+            this.page.evaluate((docVar) => {
+                // @ts-expect-error don't want to add to globalThis
+                // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
+                delete window["ans_archiver" + docVar];
+            }, docVar);
+        });
+        for await (const task of this.race_tasks([answer_task])) {
+            if (!task) {
+                continue;
+            }
+            yield* task;
+        }
+    }
+    async *race_tasks<T>(tasks: Promise<T>[]): AsyncGenerator<T> {
+        const results = new Map(
+            tasks.map((v, i) => [i, v.then((result) => [i, result] as const)]),
+        );
+        while (results.size > 0) {
+            const [i, winner] = await Promise.race(results.values());
+            results.delete(i);
+            yield winner;
+        }
+    }
     async fetch_html(url: URL) {
         const response = await this.get(url);
         const content = await response.text();
@@ -66,9 +133,9 @@ export class Session {
         return await this.page.evaluateHandle((input: string) => {
             const div = document.createElement("div");
             div.style.color = input;
-            const m = div.style.color.match(
-                /^rgb\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/i,
-            );
+            const color = div.style.color;
+            console.log("Parsed color:", color);
+            const m = color.match(/^rgb\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/i);
             const [, r, g, b] = m ?? [];
             if (!r || !g || !b) {
                 throw new Error("Colour " + input + " could not be parsed." + m);

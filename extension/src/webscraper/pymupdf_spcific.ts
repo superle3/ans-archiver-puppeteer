@@ -1,5 +1,5 @@
-import type { Session } from "../session";
-import type { Annotation } from "./submissions";
+import type { Session } from "../session/session";
+import type { Annotation } from "./submission_pdf";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type PyMuPDFDocument = any;

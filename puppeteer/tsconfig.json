@@ -14,7 +14,7 @@
         // "lib": ["esnext"],
         // "types": ["node"],
         // and npm install -D @types/node
-        "lib": ["esnext", "dom"]
+        "lib": ["esnext", "dom"],
 
         // Other Outputs
         "sourceMap": true,

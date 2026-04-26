@@ -9,6 +9,20 @@ export class Session {
         this.default_headers = default_headers;
     }
 
+    async fetch_html(url: URL | string) {
+        const response = await this.get(url);
+        const text = await response.text();
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(text, "text/html");
+        return doc;
+    }
+
+    async get_blob(url: URL | string) {
+        const response = await this.get(url);
+        const blob = await response.blob();
+        return blob;
+    }
+
     async _fetch(...args: Parameters<typeof fetch>) {
         return await fetch(...args);
     }

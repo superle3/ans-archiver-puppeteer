@@ -1,4 +1,4 @@
-import type { Page } from "puppeteer-core";
+import type { Browser, Page } from "puppeteer-core";
 import puppeteer from "puppeteer-core";
 import { spawn } from "child_process";
 import { initialize_page, initialize_session } from "./browser/puppeteer_objects";
@@ -6,6 +6,8 @@ import { BASE_URL, sleep } from "./utils";
 import path from "path";
 import fs from "fs";
 import fsPromise from "fs/promises";
+import type { FileInfo } from "../../extension/src/utils/types_utils";
+import { waitTillHTMLRendered } from "./browser/utils";
 
 const LOGIN_URL = "https://ans.app/users/sign_in";
 const main = async () => {
@@ -46,61 +48,54 @@ const main = async () => {
 
     console.log("Login successful!");
     const session = initialize_session();
-    await page.evaluate(async () => {
-        console.log((window as any).ans_archiver);
-        const temp_url: URL = await (window as any).ans_archiver.get_courses_navigation();
-        // const url = new URL(temp_url.origin + temp_url.pathname);
-        const url_content = await (window as any).ans_archiver.fetch_html(temp_url);
-        (window as any).ans_archiver_file_downloader = (
-            window as any
-        ).ans_archiver.download_current_results(temp_url.toString(), url_content);
-    });
-    async function* download_current_results() {
-        while (true) {
-            const result = await page.evaluate(() => {
-                return (window as any).ans_archiver_file_downloader.next();
-            });
-            if (result.done) {
-                break;
-            }
-            yield result.value;
-        }
-    }
     const base_dir = path.join(process.cwd(), "downloads");
     const directories: Set<string> = new Set();
-    for await (const file of download_current_results()) {
-        const filename = file.filename.endsWith("." + file.type)
-            ? file.filename
-            : file.filename + "." + file.type;
-        const file_path = path.join(base_dir, file.directory, filename);
-        const open_green = "\x1b[32m";
-        const reset_color = "\x1b[0m";
-        console.log(`${open_green}Saving file to "${file_path}${reset_color}"`);
-        const dir = path.dirname(file_path);
-        let course_dir = path.parse(file.directory).dir;
-        const root = path.parse(file.directory).root;
-        while (true) {
-            if (root === path.parse(course_dir).dir) {
-                directories.add(course_dir);
-                break;
+    const tasks: Promise<void>[] = [];
+    for await (const file of download_current_results(page)) {
+        const task = (async () => {
+            const promises: Promise<void>[] = [];
+            const filename = file.filename.endsWith("." + file.type)
+                ? file.filename
+                : file.filename + "." + file.type;
+            const file_path = path.join(base_dir, file.directory, filename);
+            const open_green = "\x1b[32m";
+            const reset_color = "\x1b[0m";
+            console.log(`${open_green}Saving file to "${file_path}${reset_color}"`);
+            const dir = path.dirname(file_path);
+            let course_dir = path.parse(file.directory).dir;
+            const root = path.parse(file.directory).root;
+            while (true) {
+                if (root === path.parse(course_dir).dir) {
+                    directories.add(course_dir);
+                    break;
+                }
+                course_dir = path.dirname(course_dir);
             }
-            course_dir = path.dirname(course_dir);
-        }
-        if (!fs.existsSync(dir)) {
-            fs.mkdirSync(dir, { recursive: true });
-        }
-        if (file.type === "html") {
-            continue;
-            fs.writeFileSync(file_path, file.content);
-        } else if (file.type === "pdf") {
-            const pdfBuffer = Buffer.from(file.content, "base64");
-            fs.writeFileSync(file_path, pdfBuffer);
-            fs.writeFileSync(
-                file_path.slice(0, file.type.length * -1) + "json",
-                JSON.stringify(file.annotations),
-            );
-        }
+            await fs.mkdirSync(dir, { recursive: true });
+            if (file.type === "html") {
+                promises.push(fsPromise.writeFile(file_path, file.content));
+                const pdf_file_path = file_path.slice(0, file.type.length * -1) + "pdf";
+                promises.push(
+                    print_html_to_pdf(
+                        { content: file.content, path: pdf_file_path },
+                        browser,
+                    ),
+                );
+            } else if (file.type === "pdf") {
+                const pdfBuffer = Buffer.from(file.content, "base64");
+                promises.push(fsPromise.writeFile(file_path, pdfBuffer));
+                promises.push(
+                    fsPromise.writeFile(
+                        file_path.slice(0, file.type.length * -1) + "json",
+                        JSON.stringify(file.annotations),
+                    ),
+                );
+            }
+            await Promise.all(promises);
+        })();
+        tasks.push(task);
     }
+    await Promise.all(tasks);
     session.stats();
     // await page.close();
     await browser.disconnect();
@@ -129,4 +124,81 @@ async function retry_auth(page: Page, retries = 3): Promise<void> {
         await sleep(5000);
     }
     throw new Error("Authentication failed after multiple attempts");
+}
+
+let print_html_to_pdf_promise = Promise.resolve();
+function print_html_to_pdf(html: { content: string; path: string }, browser: Browser) {
+    return new Promise<void>((resolve) => {
+        print_html_to_pdf_promise = print_html_to_pdf_promise.then(async () => {
+            const page = await browser.newPage();
+            try {
+                // await page.bringToFront();
+                await page.setContent(html.content, { waitUntil: "domcontentloaded" });
+                await page.focus("html");
+                await waitTillHTMLRendered(page, 30000);
+                const pdfBuffer = await page.pdf({
+                    waitForFonts: true,
+                    printBackground: true,
+                    preferCSSPageSize: true,
+                });
+
+                const file_path = html.path.endsWith(".html")
+                    ? html.path.slice(0, -5) + ".pdf"
+                    : html.path + ".pdf";
+                fs.writeFileSync(file_path, pdfBuffer);
+            } finally {
+                await page.close();
+                resolve();
+            }
+        });
+    });
+}
+
+async function* download_current_results(page: Page): AsyncGenerator<FileInfo> {
+    let year: null | "all" | number = null;
+    const YEAR = process.env.YEAR;
+    if (YEAR === "all") {
+        year = "all";
+    } else if (typeof YEAR === "string" && /^\d+$/.test(YEAR)) {
+        year = parseInt(YEAR, 10);
+    } else if (YEAR !== undefined) {
+        throw new Error("Invalid YEAR environment variable");
+    }
+    await page.evaluate(async (arg_year: typeof year) => {
+        console.log((window as any).ans_archiver);
+        const temp_url: URL = await (window as any).ans_archiver.get_courses_navigation();
+        let url: URL;
+        if (arg_year === "all") {
+            url = new URL(temp_url.origin + temp_url.pathname);
+        } else if (typeof arg_year === "number") {
+            url = new URL(temp_url.origin + temp_url.pathname);
+            const search = url.searchParams;
+            const current_year = new Date().getFullYear();
+            for (const [key, value] of search.entries()) {
+                if (
+                    key.toLowerCase().includes("year") &&
+                    value === current_year.toString()
+                ) {
+                    url.searchParams.set(key, arg_year.toString());
+                    break;
+                }
+            }
+        } else {
+            url = temp_url;
+        }
+        // const url = new URL(temp_url.origin + temp_url.pathname);
+        const url_content = await (window as any).ans_archiver.fetch_html(url);
+        (window as any).ans_archiver_file_downloader = (
+            window as any
+        ).ans_archiver.download_current_results(temp_url.toString(), url_content);
+    }, year);
+    while (true) {
+        const result = await page.evaluate(() => {
+            return (window as any).ans_archiver_file_downloader.next();
+        });
+        if (result.done) {
+            break;
+        }
+        yield result.value;
+    }
 }

@@ -73,9 +73,7 @@ export function createAnswerHtml(htmlDoc: Document) {
             "Javascript and css assets not found, page may not render correctly.",
         );
     } else {
-        for (const child of originalHeadTag.children) {
-            headTag.appendChild(child);
-        }
+        headTag.replaceChildren(...originalHeadTag.children);
     }
     const utf8_encode = htmlPage.createElement("meta") as unknown as Element;
     utf8_encode.setAttribute("charset", "utf-8");

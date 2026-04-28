@@ -15,6 +15,25 @@ function main(href: string, puppeteer: boolean) {
         }
     }, 100);
 }
+
+const cssInjection = `#download_button_ans_archiver {
+    anchor-name: --ans-archiver;
+}
+
+#download_progress_ans_archiver {
+    position-anchor: --ans-archiver;
+    position: absolute;
+    position-area: bottom span-all;
+    border-color: green;
+}
+
+div#download_progress_ans_archiver > ul {
+    list-style-position: inside;
+}
+div#download_progress_ans_archiver > ul > li {
+    display: list-item;
+}
+`;
 const DOWNLOAD_BUTTON_ID = "download_button_ans_archiver";
 const PROGRESS_ELEMENT_ID = "download_progress_ans_archiver";
 const BUTTON_CONTAINER_ID = "button_container_ans_archiver";
@@ -53,7 +72,8 @@ function main_timeout(href: string, puppeteer: boolean) {
             href.includes("grading/go_to") ||
             /\/assignments\/\d+(?!\/grading)/.test(href) ||
             /\/assignments(?!\/\d+)/.test(href) ||
-            /\/courses\??/.test(href)
+            /\/courses\??/.test(href) ||
+            href === BASE_URL.toString()
         )
     ) {
         return;
@@ -64,6 +84,9 @@ function main_timeout(href: string, puppeteer: boolean) {
     }
     const buttonContainer = document.createElement("div");
     buttonContainer.setAttribute("id", BUTTON_CONTAINER_ID);
+    const style = document.createElement("style");
+    style.textContent = cssInjection;
+    buttonContainer.appendChild(style);
     const toolbar = document.querySelector('section[role="toolbar"]')!;
     toolbar.appendChild(buttonContainer);
     const downloadButton = document.createElement("button");
@@ -98,7 +121,7 @@ function main_timeout(href: string, puppeteer: boolean) {
             return;
         }
         progresses = {};
-        // progressBar.style.display = "inline";
+        progressBar.style.display = "inline";
         downloading = true;
         const session = new Session(BASE_URL);
         if (puppeteer) {
@@ -201,28 +224,31 @@ async function* puppetter_await_download_button(): AsyncGenerator<
     unknown
 > {
     locationStateWatcher.puppeteer();
-    while (true) {
-        try {
-            const file = await new Promise<FileInfo>((resolve, reject) => {
-                const abortController = new AbortController();
-                window.addEventListener(
-                    "file_downloaded",
-                    (event) => {
-                        resolve((event as CustomEvent<FileInfo>).detail);
-                        abortController.abort();
-                    },
-                    { once: true, signal: abortController.signal },
-                );
-                window.addEventListener(
-                    "exit_puppeteer_mode",
-                    () => {
-                        reject(new Error("Exited puppeteer mode"));
-                        abortController.abort();
-                    },
-                    { once: true, signal: abortController.signal },
-                );
+    const abort = new AbortController();
+    let exit = false;
+    window.addEventListener("exit_puppeteer_mode", () => {
+        exit = true;
+        abort.abort();
+    });
+    const createPromiseForFile = () =>
+        new Promise<FileInfo>((resolve, reject) => {
+            window.addEventListener(
+                "file_downloaded",
+                (event) => {
+                    resolve((event as CustomEvent<FileInfo>).detail);
+                },
+                { signal: abort.signal, once: true },
+            );
+            abort.signal.addEventListener("abort", () => {
+                reject(new Error("Aborted"));
             });
-            yield file;
+        });
+    let file = createPromiseForFile();
+    while (!exit) {
+        const temp_file = file;
+        file = file.then(createPromiseForFile);
+        try {
+            yield await temp_file;
         } catch (e) {
             return;
         }

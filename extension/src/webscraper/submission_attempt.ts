@@ -5,6 +5,7 @@ import * as v from "valibot";
 import { createAnswerHtml } from "./download_questions";
 import type { Session } from "../session/session";
 import { logger } from "../utils/world";
+import { push_progress } from "./submissions";
 
 export async function download_attempt(
     html: Document,
@@ -22,7 +23,9 @@ export async function download_attempt(
             logger.warn("PDF button without data-url found, skipping.");
         }
     });
-    const pdf_tasks = pdf_urls.map((pdf_url) => download_pdf(pdf_url, html, session));
+    const pdf_tasks = pdf_urls.map((pdf_url) =>
+        push_progress("attempt_pdf", download_pdf(pdf_url, html, session)),
+    );
     const html_task = (async function (): Promise<HTMLFileInfo | null> {
         const file = {
             content: "",
@@ -40,10 +43,8 @@ export async function download_attempt(
             for (const attr of html_clone.body!.attributes) {
                 document.body.setAttribute(attr.name, attr.value);
             }
+            push_progress("attempt_html", Promise.resolve());
             return file;
-            // files.push(
-            //     push_progress("attempt_html", new Promise((resolve) => resolve(file))),
-            // );
         } catch (e) {
             console.error("fancy html extraction failed", e);
         }
@@ -59,10 +60,8 @@ export async function download_attempt(
             main.append(content_ids);
         }
         file.content = page.documentElement!.outerHTML;
+        push_progress("attempt_html", Promise.resolve());
         return file;
-        // files.push(
-        //     push_progress("attempt_html", new Promise((resolve) => resolve(file))),
-        // );
     })();
     const tasks: Promise<FileInfo | null>[] = [...pdf_tasks, html_task];
     const results = await Promise.all(tasks);
@@ -70,8 +69,6 @@ export async function download_attempt(
         if (result === null) {
             console.log(url);
             return false;
-        } else if (result.type === "pdf") {
-            console.log(result.filename);
         }
         return true;
     });

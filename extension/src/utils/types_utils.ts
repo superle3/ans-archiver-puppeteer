@@ -45,7 +45,6 @@ export type PdfFileInfo = {
     annotations: Annotation;
     type: "pdf";
 };
-export function update_progress_bar(...args: any[]) {}
 
 declare global {
     var ans_archiver: {

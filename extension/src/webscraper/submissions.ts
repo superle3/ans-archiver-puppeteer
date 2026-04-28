@@ -3,6 +3,7 @@ import type { FileInfo } from "../../../extension/src/utils/types_utils";
 import { logger, BASE_URL, createBatchGenerator } from "../utils/world";
 import { download_questions } from "./download_questions";
 import { download_attempt } from "./submission_attempt";
+import { progresElement, progress_callback } from "../index";
 
 export type ProgressTypes = "add" | "complete";
 export async function* get_submission(
@@ -36,22 +37,20 @@ export async function push_progress<T>(
     return result;
 }
 
-const progress_callback =
-    (_type: ProgressTypes, _element?: HTMLElement) => (_obj: { detail: string }) => {
-        return;
-    };
-
 export function update_progress_bar(
     type: ProgressTypes,
     identifier: keyof typeof upgrade_types,
 ) {
-    progress_callback(type)({ detail: upgrade_types[identifier] });
+    progress_callback(type, progresElement)({ detail: upgrade_types[identifier] });
 }
 
 export async function* get_answers(url: URL, session: Session): AsyncGenerator<FileInfo> {
     const url_no_query = new URL(url.pathname, url.origin);
     const html = await session.fetch_html(url_no_query);
-    const question_task = download_questions(html, url_no_query, session);
+    const question_task = push_progress(
+        "questions",
+        download_questions(html, url_no_query, session),
+    );
     const answer_task = download_attempt(html, url_no_query, session);
     const tasks: Promise<FileInfo[] | FileInfo | null>[] = [question_task, answer_task];
     const iter = race_tasks(tasks);

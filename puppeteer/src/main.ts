@@ -122,22 +122,19 @@ let print_html_to_pdf_promise = Promise.resolve();
 function print_html_to_pdf(html: { content: string; path: string }, browser: Browser) {
     return new Promise<void>((resolve) => {
         print_html_to_pdf_promise = print_html_to_pdf_promise.then(async () => {
-            const page = await browser.newPage();
+            const page = await browser.newPage({
+                background: true,
+            });
             try {
-                // await page.bringToFront();
                 await page.setContent(html.content, { waitUntil: "domcontentloaded" });
-                await page.focus("html");
                 await waitTillHTMLRendered(page, 30000);
                 const pdfBuffer = await page.pdf({
                     waitForFonts: true,
                     printBackground: true,
                     preferCSSPageSize: true,
                 });
-
-                const file_path = html.path.endsWith(".html")
-                    ? html.path.slice(0, -5) + ".pdf"
-                    : html.path + ".pdf";
-                fs.writeFileSync(file_path, pdfBuffer);
+                logger.info("PDF generated for:", html.path);
+                fs.writeFileSync(html.path, pdfBuffer);
             } finally {
                 await page.close();
                 resolve();

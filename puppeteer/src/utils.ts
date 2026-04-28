@@ -6,12 +6,25 @@
 export function sleep(ms: number) {
     return new Promise((resolve) => setTimeout(resolve, ms));
 }
+export const LogLevel = {
+    DEBUG: 5,
+    INFO: 10,
+    WARN: 20,
+    ERROR: 30,
+} as const;
+
 // TODO: maybe create something better but abstracting for now
 export const logger = {
-    info: console.log,
-    warn: console.warn,
-    error: console.error,
-    debug: console.debug,
+    info: (...data: unknown[]) => logger.level <= LogLevel.INFO && console.info(...data),
+    warn: (...data: unknown[]) => logger.level <= LogLevel.WARN && console.warn(...data),
+    error: (...data: unknown[]) =>
+        logger.level <= LogLevel.ERROR && console.error(...data),
+    debug: (...data: unknown[]) =>
+        logger.level <= LogLevel.DEBUG && console.debug(...data),
+    level: LogLevel.INFO as (typeof LogLevel)[keyof typeof LogLevel],
+    setLevel(level: keyof typeof LogLevel) {
+        logger.level = LogLevel[level];
+    },
 };
 export const BASE_URL = new URL("https://ans.app");
 

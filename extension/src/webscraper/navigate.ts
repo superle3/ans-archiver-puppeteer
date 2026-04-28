@@ -1,8 +1,7 @@
 import type { FileInfo } from "../../../extension/src/utils/types_utils";
 import type { Session } from "../session/session";
 import { BASE_URL, createBatchGenerator, joinPath } from "../utils/world";
-import { update_progress_bar } from "../utils/types_utils";
-import { get_answers } from "./submissions";
+import { get_answers, update_progress_bar } from "./submissions";
 
 async function* download_grading(doc: Document, session: Session) {
     const results_href = doc.querySelector('a[href*="/results/"]')?.getAttribute("href");
@@ -44,13 +43,17 @@ export async function* download_current_results(
     session: Session,
 ): AsyncGenerator<FileInfo, void, unknown> {
     href = new URL(href).pathname;
-    if (href.startsWith("/results")) {
+    if (href === "") {
+        const url = await get_courses_navigation(session);
+        const html = await session.fetch_html(url);
+        yield* download_current_results(url.origin + url.pathname, html, session);
+    } else if (href.startsWith("/results")) {
         yield* download_results(doc, session);
     } else if (href.startsWith("/digital_test/results")) {
         yield* download_from_description(doc, session);
     } else if (/assignments\/\d+(?!\/grading)/.test(href)) {
         yield* download_from_description(doc, session);
-    } else if (/assignments(?!\/\d+)/.test(href)) {
+    } else if (/assignments(?!\/\d+)|\/routing\/courses\/\d+$/.test(href)) {
         yield* download_from_assignments(doc, session);
     } else if (href.includes("grading/")) {
         yield* download_grading(doc, session);

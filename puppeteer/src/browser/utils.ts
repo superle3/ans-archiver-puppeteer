@@ -3,7 +3,7 @@
 // Retrieved 2026-04-26, License - CC BY-SA 4.0
 
 import type { Page } from "puppeteer-core";
-import { sleep } from "../utils";
+import { logger, sleep } from "../utils";
 
 export const waitTillHTMLRendered = async (page: Page, timeout: number = 30000) => {
     const checkDurationMsecs = 1000;
@@ -19,7 +19,7 @@ export const waitTillHTMLRendered = async (page: Page, timeout: number = 30000) 
 
         const bodyHTMLSize = await page.evaluate(() => document.body.innerHTML.length);
 
-        console.log(
+        logger.debug(
             "last: ",
             lastHTMLSize,
             " <> curr: ",
@@ -33,7 +33,7 @@ export const waitTillHTMLRendered = async (page: Page, timeout: number = 30000) 
         else countStableSizeIterations = 0; //reset the counter
 
         if (countStableSizeIterations >= minStableSizeIterations) {
-            console.log("Page rendered fully..");
+            logger.debug("Page fully rendered.");
             break;
         }
 

@@ -47,11 +47,13 @@ export function update_progress_bar(
 export async function* get_answers(url: URL, session: Session): AsyncGenerator<FileInfo> {
     const url_no_query = new URL(url.pathname, url.origin);
     const html = await session.fetch_html(url_no_query);
+    const html_str = html.documentElement.outerHTML;
+    const html_doc = new DOMParser().parseFromString(html_str, "text/html");
     const question_task = push_progress(
         "questions",
         download_questions(html, url_no_query, session),
     );
-    const answer_task = download_attempt(html, url_no_query, session);
+    const answer_task = download_attempt(html_doc, url_no_query, session);
     const tasks: Promise<FileInfo[] | FileInfo | null>[] = [question_task, answer_task];
     const iter = race_tasks(tasks);
     for await (const task of iter) {

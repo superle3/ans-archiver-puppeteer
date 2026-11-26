@@ -11,6 +11,7 @@
         "build:extension": "tsx esbuild.config.mts extension",
         "watch:extension": "tsx esbuild.config.mts extension --watch",
         "build:puppeteer": "tsx esbuild.config.mts puppeteer",
+        "build:inlines": "tsx esbuild.config.mts inline-scripts",
         "fetch": "npm run build:extension & dotenv -e .env -- tsx puppeteer/src/main.ts",
         "lint:fix": "eslint --fix",
         "annotater": "dotenv -e .env -- tsx scripts/pdf_annotater.ts"
@@ -26,7 +27,8 @@
     },
     "dependencies": {
         "domparser-rs": "^0.1.1",
-        "puppeteer-core": "^24.42.0"
+        "puppeteer-core": "^24.42.0",
+        "rangy": "^1.3.2"
     },
     "workspaces": [
         "extension",

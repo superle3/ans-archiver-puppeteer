@@ -1,12 +1,13 @@
 import type { Session } from "../session/session";
 import type { HTMLFileInfo } from "../utils/types_utils";
 import { logger } from "../utils/world";
+import { download_html_urls } from "./download_html_urls";
 
 export async function download_questions(
     html: Document,
     url: URL,
     session: Session,
-): Promise<HTMLFileInfo> {
+): Promise<HTMLFileInfo[]> {
     url = new URL(url);
     const current_id = url.pathname.match(/\/(\d+)\/?$/)![1];
     const url_no_id = new URL(url.pathname.replace(/\/\d+\/?$/, "/"), url.origin);
@@ -43,12 +44,20 @@ export async function download_questions(
             break;
         }
     }
-    return {
-        filename: "grading_panel",
-        content: page.documentElement.outerHTML,
-        directory: "",
-        type: "html",
-    };
+    return [
+        {
+            filename: "grading_panel",
+            content: page.documentElement.outerHTML,
+            directory: "",
+            type: "html",
+        },
+        // {
+        //     filename: "grading_panel_base64",
+        //     content: (await download_html_urls(page, session)).documentElement.outerHTML,
+        //     directory: "",
+        //     type: "html",
+        // },
+    ];
 }
 
 export function createAnswerHtml(htmlDoc: Document) {
@@ -74,6 +83,10 @@ export function createAnswerHtml(htmlDoc: Document) {
         );
     } else {
         headTag.replaceChildren(...originalHeadTag.children);
+    }
+    const crfs_token_node = headTag.querySelector('meta[name="csrf-token"][content]');
+    if (crfs_token_node) {
+        crfs_token_node.remove();
     }
     const utf8_encode = htmlPage.createElement("meta") as unknown as Element;
     utf8_encode.setAttribute("charset", "utf-8");
@@ -127,8 +140,20 @@ export function createAnswerHtml(htmlDoc: Document) {
     };
 }
 export function grading_scheme_v1(main: HTMLElement, grading_panel: Element) {
+    grading_panel
+        .querySelectorAll('[value][name="authenticity_token"]')
+        .forEach((node) => {
+            console.log(node);
+            node.remove();
+        });
     main.appendChild(grading_panel as unknown as Node);
 }
 export function grading_scheme_v2(main: HTMLElement, grading_panel: Element) {
+    grading_panel
+        .querySelectorAll('[value][name="authenticity_token"]')
+        .forEach((node) => {
+            console.log(node);
+            node.remove();
+        });
     main.appendChild(grading_panel as unknown as Node);
 }

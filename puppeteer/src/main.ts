@@ -7,7 +7,7 @@ import { BASE_URL, logger, sleep } from "./utils";
 import path from "path";
 import fs from "fs";
 import fsPromise from "fs/promises";
-import type { FileInfo } from "../../extension/src/utils/types_utils";
+import type { FileInfo, HTMLFileInfo } from "../../extension/src/utils/types_utils";
 import { waitTillHTMLRendered } from "./browser/utils";
 
 const LOGIN_URL = "https://ans.app/users/sign_in";
@@ -51,7 +51,11 @@ const main = async () => {
             const filename = file.filename.endsWith("." + file.type)
                 ? file.filename
                 : file.filename + "." + file.type;
-            const file_path = path.join(base_dir, file.directory, filename);
+            const file_path = path.join(
+                base_dir,
+                file.directory.replaceAll(" ", "_"),
+                filename.replaceAll(" ", "_"),
+            );
             const open_green = "\x1b[32m";
             const reset_color = "\x1b[0m";
             logger.info(`${open_green}Saving file to "${file_path}${reset_color}"`);
@@ -67,14 +71,13 @@ const main = async () => {
             }
             await fs.mkdirSync(dir, { recursive: true });
             if (file.type === "html") {
-                promises.push(fsPromise.writeFile(file_path, file.content));
-                const pdf_file_path = file_path.slice(0, file.type.length * -1) + "pdf";
-                promises.push(
-                    print_html_to_pdf(
-                        { content: file.content, path: pdf_file_path },
-                        browser,
-                    ),
-                );
+                const newFile: HTMLFileInfo = {
+                    content: file.content,
+                    directory: path.join(base_dir, file.directory.replaceAll(" ", "_")),
+                    filename: path.parse(filename).name,
+                    type: "html",
+                };
+                promises.push(print_html_to_pdf(newFile, browser));
             } else if (file.type === "pdf") {
                 const pdfBuffer = Buffer.from(file.content, "base64");
                 promises.push(fsPromise.writeFile(file_path, pdfBuffer));
@@ -119,8 +122,30 @@ async function retry_auth(page: Page, retries = 3): Promise<void> {
 }
 
 let print_html_to_pdf_promise = Promise.resolve();
-function print_html_to_pdf(html: { content: string; path: string }, browser: Browser) {
-    return new Promise<void>((resolve) => {
+async function print_html_to_pdf(html: HTMLFileInfo, browser: Browser) {
+    const filename_without_ext = path.parse(html.filename).name;
+    const pdf_path = path.join(html.directory, filename_without_ext + ".pdf");
+    const html_path = path.join(html.directory, filename_without_ext) + ".html";
+    if (
+        await Promise.all([
+            fs.promises
+                .access(html_path)
+                .then(() => true)
+                .catch(() => false),
+            fs.promises
+                .access(pdf_path)
+                .then(() => true)
+                .catch(() => false),
+        ]).then((arr) => arr.every((exists) => exists))
+    ) {
+        const content = await fs.promises.readFile(html_path, "utf-8");
+        if (content === html.content) {
+            logger.info("PDF already exists for:", pdf_path);
+            return;
+        }
+    }
+    await fs.promises.writeFile(html_path, html.content);
+    await new Promise<void>((resolve) => {
         print_html_to_pdf_promise = print_html_to_pdf_promise.then(async () => {
             const page = await browser.newPage({
                 background: true,
@@ -133,8 +158,10 @@ function print_html_to_pdf(html: { content: string; path: string }, browser: Bro
                     printBackground: true,
                     preferCSSPageSize: true,
                 });
-                logger.info("PDF generated for:", html.path);
-                fs.writeFileSync(html.path, pdfBuffer);
+                logger.info("PDF generated for:", pdf_path);
+                const dirpath = path.dirname(pdf_path);
+                fs.mkdirSync(dirpath, { recursive: true });
+                fs.writeFileSync(pdf_path, pdfBuffer);
             } finally {
                 await page.close();
                 resolve();

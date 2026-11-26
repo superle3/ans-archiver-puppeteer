@@ -6,6 +6,8 @@ import { createAnswerHtml } from "./download_questions";
 import type { Session } from "../session/session";
 import { logger } from "../utils/world";
 import { push_progress } from "./submissions";
+// @ts-expect-error - esbuild plugin
+import injected_script from "inline-script:./applyHighlights";
 
 export async function download_attempt(
     html: Document,
@@ -26,43 +28,7 @@ export async function download_attempt(
     const pdf_tasks = pdf_urls.map((pdf_url) =>
         push_progress("attempt_pdf", download_pdf(pdf_url, html, session)),
     );
-    const html_task = (async function (): Promise<HTMLFileInfo | null> {
-        const file = {
-            content: "",
-            directory: "" as const,
-            filename: "attempt" as const,
-            type: "html" as const,
-        };
-        try {
-            const html_clone = html.cloneNode(true) as Document;
-            await extract_attempt_html_breakable(html_clone);
-            file.content = html_clone.documentElement!.outerHTML;
-            // Force a reflow by reading a layout property
-            document.body.innerHTML = html_clone.body!.innerHTML;
-            // Then manually copy attributes from the clone's body to the real body
-            for (const attr of html_clone.body!.attributes) {
-                document.body.setAttribute(attr.name, attr.value);
-            }
-            push_progress("attempt_html", Promise.resolve());
-            return file;
-        } catch (e) {
-            console.error("fancy html extraction failed", e);
-        }
-        const attempt_el = html.querySelector(
-            "div[data-current-user-id][data-assignment-id]",
-        );
-        if (!(attempt_el instanceof HTMLElement)) return null;
-        const { main, page } = createAnswerHtml(html);
-        attempt_el.style.cssText = "";
-        main.append(attempt_el);
-        const content_ids = html.querySelector("div[data-js-review-ids]");
-        if (content_ids instanceof HTMLElement) {
-            main.append(content_ids);
-        }
-        file.content = page.documentElement!.outerHTML;
-        push_progress("attempt_html", Promise.resolve());
-        return file;
-    })();
+    const html_task = download_attempt_html(html, url);
     const tasks: Promise<FileInfo | null>[] = [...pdf_tasks, html_task];
     const results = await Promise.all(tasks);
     return results.filter((result): result is FileInfo => {
@@ -72,6 +38,46 @@ export async function download_attempt(
         }
         return true;
     });
+}
+async function download_attempt_html(
+    html: Document,
+    url: URL,
+): Promise<HTMLFileInfo | null> {
+    const file = {
+        content: "",
+        directory: "" as const,
+        filename: "attempt" as const,
+        type: "html" as const,
+        url: url.href,
+    };
+    try {
+        throw "break";
+        const html_clone = html.cloneNode(true) as Document;
+        await extract_attempt_html_breakable(html_clone);
+        file.content = html_clone.documentElement!.outerHTML;
+        // Then manually copy attributes from the clone's body to the real body
+        for (const attr of html_clone.body!.attributes) {
+            document.body.setAttribute(attr.name, attr.value);
+        }
+        push_progress("attempt_html", Promise.resolve());
+        return file;
+    } catch (e) {
+        console.error("fancy html extraction failed", e);
+    }
+    const attempt_el = html.querySelector(
+        "div[data-current-user-id][data-assignment-id]",
+    );
+    if (!(attempt_el instanceof HTMLElement)) return null;
+    const { main, page } = createAnswerHtml(html);
+    attempt_el.style.cssText = "";
+    main.append(attempt_el);
+    const content_ids = html.querySelector("div[data-js-review-ids]");
+    if (content_ids instanceof HTMLElement) {
+        main.append(content_ids);
+    }
+    file.content = page.documentElement!.outerHTML;
+    push_progress("attempt_html", Promise.resolve());
+    return file;
 }
 
 async function extract_attempt_html_breakable(html: Document) {
@@ -132,8 +138,8 @@ const _fetch_return = [
         id: null,
     },
 ];
-const HighlightIdsSchema = v.pipe(v.string(), v.parseJson(), v.array(v.number()));
-const HighlightResponseSchema = v.array(
+export const HighlightIdsSchema = v.pipe(v.string(), v.parseJson(), v.array(v.number()));
+export const HighlightResponseSchema = v.array(
     v.object({
         identifier: v.string(),
         can_delete: v.boolean(),
@@ -167,149 +173,11 @@ async function applyHighlights(doc: Document) {
     const _user_id = document
         .querySelector("[data-current-user-id]")
         ?.getAttribute("data-current-user-id");
-    const injected_script = (
-        highlights: v.InferOutput<typeof HighlightResponseSchema>[],
-        ids: v.InferOutput<typeof HighlightIdsSchema>,
-        user_id: string,
-    ) => {
-        const addDataAttributesToElements = (
-            anyElements: { dataset: unknown }[],
-            dataAttributesArray: string[][],
-        ) => {
-            if (dataAttributesArray.length > 0) {
-                for (let iter = 0; iter < anyElements.length; iter += 1) {
-                    for (let iter1 = 0; iter1 < dataAttributesArray.length; iter1 += 1) {
-                        if (anyElements[iter]?.dataset) {
-                            // @ts-expect-error - todo in the future
-                            anyElements[iter].dataset[dataAttributesArray[iter1][0]] =
-                                // @ts-expect-error - todo in the future
-                                dataAttributesArray[iter1][1];
-                        }
-                    }
-                }
-            }
-        };
-        async function getRangy() {
-            const [rangy] = await Promise.all([
-                // //@ts-expect-error - todo in the future
-                // import("rangy/lib/rangy-core"),
-                // //@ts-expect-error - todo in the future
-                // import("rangy/lib/rangy-classapplier"),
-                { default: 1 as any },
-            ]);
-            return rangy.default;
-        }
-        getRangy().then((rangy) => {
-            const selection = rangy.getSelection();
-            let classApplier;
-            let elementSet;
-            for (let i = 0; i < ids.length; i++) {
-                const id = ids[i];
-                const highlight = highlights[i];
-                const container = document.querySelector(
-                    `[data-highlightable-id="${id}"]`,
-                );
-
-                if (!container) {
-                    console.warn(`No container for highlightable id ${id}`);
-                    continue;
-                }
-
-                highlight?.forEach((hl) => {
-                    const className = "highlight-identifier-" + hl.identifier;
-                    const containerNode = container.querySelector(
-                        `${hl.common_ancestor_node_type}[data-chnode='${hl.common_ancestor_identifier}']`,
-                    );
-                    const commentable =
-                        hl.comments_user_ids.includes(null) ||
-                        hl.comments_user_ids.includes(Number(user_id));
-                    const clickAction = hl.can_delete
-                        ? "click->highlights#openHighlightToolTip"
-                        : "";
-                    if (containerNode !== undefined) {
-                        const bookmarkObject = {
-                            backward: hl.backward,
-                            rangeBookmarks: [
-                                {
-                                    start: hl.start_offset,
-                                    end: hl.end_offset,
-                                    containerNode,
-                                },
-                            ],
-                        };
-                        classApplier = rangy.createClassApplier(
-                            "highlight-identifier-" + hl.identifier,
-                            {
-                                elementProperties: {
-                                    className: `highlight-color-${hl.color}`,
-                                },
-                            },
-                        );
-                        selection.moveToBookmark(bookmarkObject);
-                        classApplier.applyToSelection();
-                        elementSet = container.getElementsByClassName(className);
-                        // @ts-expect-error - todo in the future
-                        addDataAttributesToElements(elementSet, [
-                            ["highlightId", hl.identifier],
-                            ["removable", hl.can_delete],
-                            ["commentable", commentable],
-                            ["highlightsTarget", "highlight"],
-                            ["action", clickAction],
-                            ["highlightsIdParam", hl.identifier],
-                            ["color", hl.color],
-                        ]);
-                    }
-                });
-                //     const range = document.createRange();
-
-                //     // "The Readable Way": Get all text nodes as a flat array
-                //     const textNodes = [];
-                //     const walker = document.createTreeWalker(
-                //         container,
-                //         NodeFilter.SHOW_TEXT,
-                //     );
-                //     while (walker.nextNode()) textNodes.push(walker.currentNode);
-
-                //     // Find start and end positions by mapping lengths
-                //     let charCount = 0;
-                //     let startNode, endNode, startOffset, endOffset;
-
-                //     for (const node of textNodes) {
-                //         const nodeLength = node.textContent.length;
-
-                //         // Logical "checkpoints" for Start
-                //         if (!startNode && charCount + nodeLength >= hl.start_offset) {
-                //             startNode = node;
-                //             startOffset = hl.start_offset - charCount;
-                //         }
-
-                //         // Logical "checkpoints" for End
-                //         if (!endNode && charCount + nodeLength >= hl.end_offset) {
-                //             endNode = node;
-                //             endOffset = hl.end_offset - charCount;
-                //             break; // We found both, stop looking
-                //         }
-
-                //         charCount += nodeLength;
-                //     }
-
-                //     if (startNode && endNode) {
-                //         range.setStart(startNode, startOffset);
-                //         range.setEnd(endNode, endOffset);
-
-                //         const mark = document.createElement("mark");
-                //         mark.className = `highlight-color-${hl.color}`;
-                //         // Instead of surroundContents
-                //         mark.appendChild(range.extractContents());
-                //         range.insertNode(mark);
-                //         // range.surroundContents(mark);
-                //     }
-                // });
-            }
-        });
-    };
+    // Load rangy before injection so it's available in the injected script
     const script = doc.createElement("script");
-    const raw_script = `(${injected_script.toString()})(${JSON.stringify(highlights)}, ${JSON.stringify(ids)})`;
-    // console.log(raw_script);
-    tracker?.appendChild(script);
+    const raw_script = `
+${injected_script}
+window.onload = () => void window.injected_script(${JSON.stringify(highlights)}, ${JSON.stringify(ids)}, "${_user_id}")`;
+    script.textContent = raw_script;
+    doc.head?.appendChild(script);
 }

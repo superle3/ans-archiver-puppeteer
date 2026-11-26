@@ -53,6 +53,7 @@ export const progress_callback =
             complete: 0,
         };
         progresses[detail][type] += 1;
+        if (!progresElement) return;
         const html =
             "<ul>" +
             Object.entries(progresses)
@@ -131,30 +132,32 @@ function main_timeout(href: string, puppeteer: boolean) {
                 );
             }
             downloading = false;
+            progressBar.replaceChildren();
             return;
-        }
-        const fetched_files = await Array.fromAsync(
-            download_current_results(href, document, session),
-        );
-        // const all_files = await print_html_files(fetched_files);
+        } else {
+            const fetched_files = await Array.fromAsync(
+                download_current_results(href, document, session),
+            );
+            // const all_files = await print_html_files(fetched_files);
 
-        const zipfile = await downloadZip(
-            fetched_files
-                .filter((file) => !!file)
-                .map((file) => ({
-                    name: joinPath(file.directory, file.filename),
-                    input: file.content,
-                })),
-        ).blob();
-        const link = document.createElement("a");
-        const link_href = URL.createObjectURL(zipfile);
-        link.href = link_href;
-        link.download = "archive.zip";
-        link.click();
-        link.remove();
-        URL.revokeObjectURL(link_href);
-        downloading = false;
-        progressBar.hidePopover();
+            const zipfile = await downloadZip(
+                fetched_files
+                    .filter((file) => !!file)
+                    .map((file) => ({
+                        name: joinPath(file.directory, file.filename),
+                        input: file.content,
+                    })),
+            ).blob();
+            const link = document.createElement("a");
+            const link_href = URL.createObjectURL(zipfile);
+            link.href = link_href;
+            link.download = "archive.zip";
+            link.click();
+            link.remove();
+            URL.revokeObjectURL(link_href);
+            downloading = false;
+            progressBar.hidePopover();
+        }
     });
 }
 

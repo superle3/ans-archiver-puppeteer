@@ -8,9 +8,13 @@ A web scraper for downloading assignment submissions and corrections from the AN
 
 ## Installation
 
-1. Clone this repo
+1. Clone this repo and cd into this repo.
 
-2. Setup environment variables in a `.env` file in the root of the cloned repo.
+2. Run `uv sync` and `npm install` inside this repo (or use any other python/js package manager).
+
+3. Activate the python virtual environment if you created one (only needed for annotating pdfs).
+
+4. Setup environment variables in a `.env` file in the root of the cloned repo.
 
 ## Configuration
 
@@ -26,12 +30,14 @@ Create a `.env` file with or pass them into the cli options as:
 ## Usage
 
 1. Run `npm run fetch`
-   > [!NOTE]
-   > Don't reload the page, as this will exit the download state.
+
+> [!NOTE]
+> Don't reload the page, as this will exit the download state.
+
 2. Navigate to the course/assignment you want to download. Or a view of all courses.
 3. Click the download button, this will download all results of the current view.
    The pages need to be rendered for some features to work, thus they are shortly rendered in another tab and closed afterwards.
-4. Run `npm run annotater` to insert the annotations to the pdfs.
+4. Run `npm run annotater` to insert the annotations to the pdfs (python environment required for pymupdf).
 
 ## Troubleshooting
 
